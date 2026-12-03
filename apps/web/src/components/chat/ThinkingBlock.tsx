@@ -35,7 +35,7 @@ export function ThinkingBlock({ content, segments, done, verbose }: ThinkingBloc
           {multiSegment && (
             <span className="text-muted-foreground/70">（{resolved.length}）</span>
           )}
-          <span className="inline-flex items-center gap-0.5 text-amber-500">
+          <span className="inline-flex items-center gap-1 text-amber-500">
             <AlertTriangle className="h-3 w-3" />
             {t('chat.thinkingTruncated')}
           </span>
@@ -48,10 +48,10 @@ export function ThinkingBlock({ content, segments, done, verbose }: ThinkingBloc
               key={idx}
               className="text-xs text-muted-foreground bg-muted/60 backdrop-blur-sm p-2 rounded max-h-60 overflow-y-auto whitespace-pre-wrap break-words"
             >
-              <div className="mb-1 flex items-center gap-1 text-[10px] uppercase tracking-wide text-muted-foreground/70">
+              <div className="mb-1 flex items-center gap-1 text-xs uppercase tracking-wide text-muted-foreground">
                 <span>{t('chat.thinkingSegment', { n: idx + 1 })}</span>
                 {isThinkingTruncated(seg.text) && (
-                  <span className="inline-flex items-center gap-0.5 text-amber-500">
+                  <span className="inline-flex items-center gap-1 text-amber-500">
                     <AlertTriangle className="h-3 w-3" />
                     {t('chat.thinkingTruncated')}
                   </span>

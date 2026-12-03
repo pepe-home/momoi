@@ -2,6 +2,41 @@
 @tailwind components;
 @tailwind utilities;
 
+/* ---- 字体 ----
+   无衬线 SF Pro SC，等宽 JetBrains Mono。
+   字体变量只指向确定字体、不写 fallback 链：加载失败应当暴露出来，
+   而不是被系统字体悄悄顶替成另一种观感。 */
+@font-face {
+  font-family: "SF Pro SC";
+  src: url("https://www.apple.com.cn/wss/fonts/SF-Pro-SC/v1/PingFangSC-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "SF Pro SC";
+  src: url("https://www.apple.com.cn/wss/fonts/SF-Pro-SC/v1/PingFangSC-Semibold.woff2") format("woff2");
+  font-weight: 600;
+  font-display: swap;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("https://resources.jetbrains.com/storage/jetbrains-mono/v2.304/webfonts/JetBrainsMono-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("https://resources.jetbrains.com/storage/jetbrains-mono/v2.304/webfonts/JetBrainsMono-Medium.woff2") format("woff2");
+  font-weight: 500;
+  font-display: swap;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("https://resources.jetbrains.com/storage/jetbrains-mono/v2.304/webfonts/JetBrainsMono-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-display: swap;
+}
+
 @layer base {
   :root {
     --background: 0 0% 100%;
@@ -34,6 +69,10 @@
     --chart-6: #008300;
     --chart-7: #4a3aa7;
     --chart-8: #e34948;
+    /* 字体变量 → 确定字体，不写 fallback 链：字体加载失败应当暴露出来，
+       而不是被系统字体悄悄顶替成另一种观感（见 /ui〈字体栈与加载〉）。 */
+    --font-sans: "SF Pro SC";
+    --font-mono: "JetBrains Mono";
   }
 
   .dark {
@@ -90,9 +129,10 @@
   }
   body {
     @apply bg-background text-foreground;
-    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans SC', sans-serif;
+    font-family: var(--font-sans);
     overscroll-behavior: none;
   }
+  code, pre, kbd, samp { font-family: var(--font-mono); }
 }
 
 /* Scrollbar */

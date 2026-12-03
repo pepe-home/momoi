@@ -51,6 +51,12 @@ export default {
           foreground: 'hsl(var(--card-foreground))',
         },
       },
+      fontFamily: {
+        // 字体栈只在 globals.css 的 :root 定义一处；这里只做「令牌 → 工具类」的映射，
+        // 避免 font-sans / font-mono 回落到 Tailwind 默认栈而绕开项目定义。
+        sans: 'var(--font-sans)',
+        mono: 'var(--font-mono)',
+      },
       borderRadius: {
         lg: 'var(--radius)',
         md: 'calc(var(--radius) - 2px)',

@@ -1,6 +1,5 @@
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ArrowLeft } from 'lucide-react'
 import { ScrollArea } from '../ui/scroll-area'
 import { MarqueeText } from '../ui/MarqueeText'
 import type { UserAgentMemory } from '@momoi/shared/types'
@@ -10,13 +9,12 @@ interface MemorySidebarProps {
   memories: UserAgentMemory[]
   activeAgentId: string | null
   onSelect: (agentId: string) => void
-  onBack: () => void
 }
 
 /** Memory view sidebar — agent navigation with per-agent memory counts.
  *  Orphaned entries (agent deleted; no FK cascade) get their own tail group
  *  so users can still see and clean up the leftover rows. */
-export function MemorySidebar({ agents, memories, activeAgentId, onSelect, onBack }: MemorySidebarProps) {
+export function MemorySidebar({ agents, memories, activeAgentId, onSelect }: MemorySidebarProps) {
   const { t } = useTranslation()
 
   const { counts, orphanIds } = useMemo(() => {
@@ -61,17 +59,6 @@ export function MemorySidebar({ agents, memories, activeAgentId, onSelect, onBac
 
   return (
     <div className="flex flex-col h-full w-72 bg-card border-r">
-      {/* Header */}
-      <div className="flex items-center gap-2 px-4 border-b shrink-0" style={{ height: '60px' }}>
-        <button
-          onClick={onBack}
-          className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground transition-colors shrink-0"
-        >
-          <ArrowLeft className="h-4 w-4" />
-        </button>
-        <h2 className="text-sm font-semibold truncate">{t('memory.title')}</h2>
-      </div>
-
       {/* Agent list */}
       <ScrollArea className="flex-1 sidebar-scroll-area">
         <div className="p-2 space-y-3 w-full">

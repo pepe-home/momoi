@@ -3,7 +3,6 @@
     "name": "Momoi"
   },
   "error": {
-    "title": "界面出现异常",
     "description": "渲染过程中发生了未捕获的错误。刷新页面通常可以恢复。",
     "reload": "刷新页面"
   },
@@ -181,13 +180,18 @@
     "save": "保存",
     "saving": "保存中...",
     "cancel": "取消",
+    "ok": "好",
     "confirm": "确认",
     "remove": "移除",
     "notAvailable": "—",
+    "retry": "重试",
     "altAgentAvatar": "智能体头像",
-    "close": "关闭"
+    "close": "关闭",
+    "noChapters": "暂无章节"
   },
   "chat": {
+    "moreActions": "更多操作",
+    "contextUsage": "上下文已用 {{percent}}%（超过 80% 建议开启新会话）",
     "addAgent": "添加",
     "addAttachment": "添加附件",
     "askUser": {
@@ -271,12 +275,12 @@
     "worldChangePlaceholder": "描述世界的变动……"
   },
   "sidebar": {
+    "toggle": "收起/展开侧栏",
     "newChat": "新会话",
-    "newGroupChat": "新工作流",
-    "noConversations": "暂无对话",
+    "newWorkspace": "新工作区",
     "workspace": "工作区",
-    "ungrouped": "未分组",
-    "noWorkspaces": "暂无工作区",
+    "targetAgent": "对话对象",
+    "ungrouped": "聊天",
     "searchConversations": "搜索会话",
     "searchPlaceholder": "搜索会话标题与消息内容",
     "searchNoResults": "没有匹配的会话",
@@ -312,8 +316,6 @@
     "themeDark": "深色",
     "docs": "文档",
     "memory": "记忆",
-    "pushNotifications": "订阅通知",
-    "pushDeniedHint": "通知权限已被拒绝，请在浏览器设置中手动开启",
     "on": "开",
     "off": "关",
     "adminSettings": "后台管理",
@@ -345,7 +347,35 @@
     "toastCleared": "已清空 {{count}} 条记忆",
     "pageInfo": "第 {{page}} / {{total}} 页"
   },
+  "about": {
+    "title": "关于",
+    "description": "{{name}} 的品牌、版本与源码地址",
+    "name": "名称",
+    "version": "版本",
+    "source": "源码"
+  },
+  "artifacts": {
+    "title": "工作区产物",
+    "count": "{{count}} 个文件",
+    "show": "显示工作区产物",
+    "hide": "隐藏工作区产物",
+    "emptyTitle": "还没有产物",
+    "emptyHint": "AI 生成的文档、图片与代码会出现在这里",
+    "noFiles": "暂无文件",
+    "loadFailed": "产物加载失败"
+  },
   "settings": {
+    "sectionQuestions": "问题推荐",
+    "showApiKey": "显示 API 密钥",
+    "hideApiKey": "隐藏 API 密钥",
+    "sectionBrand": "品牌与背景",
+    "sectionFaviconAlt": "当前图标",
+    "sectionBackgroundPreview": "当前背景",
+    "sectionModel": "上游模型",
+    "sectionFeatures": "功能开关",
+    "sectionFeaturesHint": "这些开关对全部用户生效，改动立即保存。",
+    "sectionLimits": "限流与额度",
+    "loadFailed": "设置加载失败",
     "title": "后台管理",
     "tabExperience": "体验",
     "appName": "产品名称",
@@ -756,12 +786,13 @@
       "docViewerTitle": "世界观设定",
       "voiceLabel": "自动语音",
       "searchHint": "搜索会话…",
-      "pushNudge": "AI 想你啦，快回来看看",
-      "greetingText": "欢迎回来～"
+      "pushNudge": "AI 想你啦，快回来看看"
     }
   },
   "workflow": {
-    "title": "新工作流",
+    "menuLabel": "工作流",
+    "configTitle": "工作流配置",
+    "modeAndAgents": "{{mode}} · {{count}} 个 Agent",
     "modeGroup": "群组会话",
     "modeWorld": "世界模拟",
     "selectAgents": "选择 Agent",
@@ -769,10 +800,7 @@
     "worldHint": "世界模拟至少需要选择 1 个 Agent",
     "worldLaws": "世界法则",
     "worldLawsHint": "法则可随时修改：每轮对话都会注入系统提示。",
-    "createWorld": "创生世界",
-    "creating": "正在创生……",
-    "failed": "创建失败，请重试",
-    "worldTitle": "世界模拟已就绪",
+    "failed": "保存失败，请重试",
     "lawsPlaceholder": "世界中的所有存在（包括 Agent）都必须遵守的规则",
     "save": "保存",
     "saving": "保存中……",

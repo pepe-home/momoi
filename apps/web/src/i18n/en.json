@@ -3,7 +3,6 @@
     "name": "Momoi"
   },
   "error": {
-    "title": "Something went wrong",
     "description": "An unexpected error occurred while rendering the page. Reloading usually fixes it.",
     "reload": "Reload"
   },
@@ -181,13 +180,18 @@
     "save": "Save",
     "saving": "Saving...",
     "cancel": "Cancel",
+    "ok": "OK",
     "confirm": "Confirm",
     "remove": "Remove",
     "notAvailable": "—",
+    "retry": "Retry",
     "altAgentAvatar": "Agent avatar",
-    "close": "Close"
+    "close": "Close",
+    "noChapters": "No headings"
   },
   "chat": {
+    "moreActions": "More",
+    "contextUsage": "Context {{percent}}% used (start a new chat past 80%)",
     "addAgent": "Add",
     "addAttachment": "Add Attachment",
     "askUser": {
@@ -271,12 +275,12 @@
     "worldChangePlaceholder": "Describe a change in the world…"
   },
   "sidebar": {
+    "toggle": "Toggle sidebar",
     "newChat": "New Chat",
-    "newGroupChat": "New Workflow",
-    "noConversations": "No conversations yet",
+    "newWorkspace": "New Workspace",
     "workspace": "Workspaces",
-    "ungrouped": "Ungrouped",
-    "noWorkspaces": "No workspaces yet",
+    "targetAgent": "Agent",
+    "ungrouped": "Chats",
     "searchConversations": "Search Conversations",
     "searchPlaceholder": "Search titles and message content",
     "searchNoResults": "No matching conversations",
@@ -312,8 +316,6 @@
     "themeDark": "Dark",
     "docs": "Docs",
     "memory": "Memories",
-    "pushNotifications": "Notifications",
-    "pushDeniedHint": "Notification permission was denied. Enable it in browser settings.",
     "on": "On",
     "off": "Off",
     "adminSettings": "Admin",
@@ -345,7 +347,36 @@
     "toastCleared": "Cleared {{count}} memories",
     "pageInfo": "Page {{page}} of {{total}}"
   },
+  "about": {
+    "title": "About",
+    "description": "Branding, version and source of {{name}}",
+    "name": "Name",
+    "version": "Version",
+    "source": "Source"
+  },
+  "artifacts": {
+    "title": "Workspace files",
+    "count_one": "{{count}} file",
+    "count_other": "{{count}} files",
+    "show": "Show workspace files",
+    "hide": "Hide workspace files",
+    "emptyTitle": "No files yet",
+    "emptyHint": "Documents, images and code produced by the AI show up here",
+    "noFiles": "No files",
+    "loadFailed": "Failed to load files"
+  },
   "settings": {
+    "sectionQuestions": "Suggested questions",
+    "showApiKey": "Show API key",
+    "hideApiKey": "Hide API key",
+    "sectionBrand": "Branding",
+    "sectionFaviconAlt": "Current icon",
+    "sectionBackgroundPreview": "Current background",
+    "sectionModel": "Upstream model",
+    "sectionFeatures": "Feature toggles",
+    "sectionFeaturesHint": "These apply to every user and save immediately.",
+    "sectionLimits": "Rate limits & quota",
+    "loadFailed": "Failed to load settings",
     "title": "Admin",
     "tabExperience": "Experience",
     "appName": "App Name",
@@ -756,12 +787,13 @@
       "docViewerTitle": "World bible",
       "voiceLabel": "Auto voice",
       "searchHint": "Search chats…",
-      "pushNudge": "Your AI misses you — come back soon",
-      "greetingText": "Welcome back!"
+      "pushNudge": "Your AI misses you — come back soon"
     }
   },
   "workflow": {
-    "title": "New Workflow",
+    "menuLabel": "Workflow",
+    "configTitle": "Workflow setup",
+    "modeAndAgents": "{{mode}} · {{count}} Agents",
     "modeGroup": "Group Chat",
     "modeWorld": "World Simulation",
     "selectAgents": "Select Agents",
@@ -769,10 +801,7 @@
     "worldHint": "World simulation needs at least 1 agent",
     "worldLaws": "World Laws",
     "worldLawsHint": "Laws can be changed anytime: they are injected into the system prompt each turn.",
-    "createWorld": "Create World",
-    "creating": "Creating…",
-    "failed": "Failed to create, please retry",
-    "worldTitle": "World Simulation ready",
+    "failed": "Failed to save, please retry",
     "lawsPlaceholder": "Rules every being in this world (agents included) must obey",
     "save": "Save",
     "saving": "Saving…",

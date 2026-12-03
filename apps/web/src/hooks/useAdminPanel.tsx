@@ -1,114 +1,86 @@
 import { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Loading } from '@/components/ui/spinner'
+import { TabbedDialog } from '@/components/shell/TabbedDialog'
 
-// The whole admin UI (sidebar + main pane + tabs) loads as ONE chunk through
-// the panel barrel — see components/admin/panel.tsx. Most users never visit
+// The whole admin UI (tab content + tabs) loads as ONE chunk through the
+// panel barrel — see components/admin/panel.tsx. Most users never visit
 // admin settings, so this keeps the ~80 KB (gzip) out of the main bundle
 // without fragmenting it into per-tab chunks.
-const AdminSidebar = lazy(() => import('@/components/admin/panel').then(m => ({ default: m.AdminSidebar })))
-const AdminPanelMain = lazy(() => import('@/components/admin/panel').then(m => ({ default: m.AdminPanelMain })))
+const AdminSettingsDialog = lazy(() =>
+  import('@/components/admin/panel').then(m => ({ default: m.AdminSettingsDialog })))
 
 const DEFAULT_ADMIN_TAB = 'gateway'
 
 interface UseAdminPanelOptions {
   isAdminUser: boolean
   standAlone: boolean
-  sidebarOpen: boolean
-  setSidebarOpen: (open: boolean) => void
   onConfigChanged: () => void
 }
 
-export function useAdminPanel({
-  isAdminUser,
-  standAlone,
-  sidebarOpen,
-  setSidebarOpen,
-  onConfigChanged,
-}: UseAdminPanelOptions) {
-  const [adminViewOpen, setAdminViewOpen] = useState(false)
-  const [adminTab, setAdminTab] = useState<string>(DEFAULT_ADMIN_TAB)
+export function useAdminPanel({ isAdminUser, standAlone, onConfigChanged }: UseAdminPanelOptions) {
+  const { t } = useTranslation()
+  const [open, setOpen] = useState(false)
+  const [tab, setTab] = useState<string>(DEFAULT_ADMIN_TAB)
 
-  // Re-fetch app config only when admin view closes (not on mount)
+  // Re-fetch app config only when the dialog closes (not on mount)
   const prevOpenRef = useRef(false)
   useEffect(() => {
-    if (prevOpenRef.current && !adminViewOpen) {
+    if (prevOpenRef.current && !open) {
       onConfigChanged()
     }
-    prevOpenRef.current = adminViewOpen
-  }, [adminViewOpen, onConfigChanged])
+    prevOpenRef.current = open
+  }, [open, onConfigChanged])
 
-  // Route guard: #/settings/{tab}
+  // Route guard: #/settings/{tab} — shares the tab tree with docs / memories,
+  // so only sync when the hash names a settings route; another panel's hash
+  // must not close this dialog.
   useEffect(() => {
-    const leaveAdminRoute = () => {
-      setAdminViewOpen(false)
-      if (window.location.hash.startsWith('#/settings')) {
-        history.replaceState(null, '', window.location.pathname + window.location.search)
-      }
-    }
     const syncAdminRoute = () => {
       const match = window.location.hash.match(/^#\/settings(?:\/(\w+))?$/)
-      if (match) {
-        if (isAdminUser) {
-          const tab = match[1]
-          if (tab) {
-            const normalized = tab === 'branding' ? 'experience' : tab
-            setAdminTab(standAlone && normalized === 'users' ? DEFAULT_ADMIN_TAB : normalized)
-          }
-          setAdminViewOpen(true)
-        } else {
-          leaveAdminRoute()
-        }
-      } else {
-        setAdminViewOpen(false)
+      if (!match) return
+      if (!isAdminUser) {
+        window.history.replaceState(null, '', window.location.pathname + window.location.search)
+        return
       }
+      const next = match[1]
+      if (next) {
+        const normalized = next === 'branding' ? 'experience' : next
+        setTab(standAlone && normalized === 'users' ? DEFAULT_ADMIN_TAB : normalized)
+      }
+      setOpen(true)
     }
     syncAdminRoute()
     window.addEventListener('hashchange', syncAdminRoute)
     return () => window.removeEventListener('hashchange', syncAdminRoute)
   }, [isAdminUser, standAlone])
 
-  const open = useCallback(() => {
-    setTimeout(() => {
-      setAdminViewOpen(true)
-      history.pushState(null, '', `#/settings/${adminTab}`)
-    }, 300)
-  }, [adminTab])
+  const openDialog = useCallback(() => {
+    window.history.pushState(null, '', `#/settings/${tab}`)
+    setOpen(true)
+  }, [tab])
 
   const close = useCallback(() => {
-    setAdminViewOpen(false)
+    setOpen(false)
     if (window.location.hash.startsWith('#/settings')) {
-      history.replaceState(null, '', window.location.pathname + window.location.search)
+      window.history.replaceState(null, '', window.location.pathname + window.location.search)
     }
   }, [])
 
-  const handleTabChange = useCallback((tab: string) => {
-    setAdminTab(tab)
-    history.pushState(null, '', `#/settings/${tab}`)
-    // 移动端：切到某设置页即收起侧栏
-    if (window.innerWidth < 768) setSidebarOpen(false)
-  }, [setSidebarOpen])
+  const handleTabChange = useCallback((next: string) => {
+    setTab(next)
+    window.history.replaceState(null, '', `#/settings/${next}`)
+  }, [])
 
-  const sidebarNode = (
-    <Suspense fallback={<Loading className="flex-1 h-full" size="lg" />}>
-      <AdminSidebar
-        activeTab={adminTab}
-        onTabChange={handleTabChange}
-        onBack={close}
-        standAlone={standAlone}
-      />
+  const dialog = open ? (
+    <Suspense fallback={
+      <TabbedDialog open title={t('settings.title')} description={t('settings.title')} onClose={close}>
+        <Loading className="h-full" size="lg" />
+      </TabbedDialog>
+    }>
+      <AdminSettingsDialog open onClose={close} tab={tab} onTabChange={handleTabChange} standAlone={standAlone} />
     </Suspense>
-  )
+  ) : null
 
-  const mainNode = (
-    <Suspense fallback={<Loading className="flex-1 h-full" size="lg" />}>
-      <AdminPanelMain
-        activeTab={adminTab}
-        standAlone={standAlone}
-        sidebarOpen={sidebarOpen}
-        setSidebarOpen={setSidebarOpen}
-      />
-    </Suspense>
-  )
-
-  return { sidebarNode, mainNode, viewOpen: adminViewOpen, open, close }
+  return { dialog, open: openDialog, panelOpen: open, close }
 }

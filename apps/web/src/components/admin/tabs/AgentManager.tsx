@@ -617,7 +617,7 @@ export const AgentManager = forwardRef<AgentManagerHandle>(function AgentManager
   useImperativeHandle(ref, () => ({ triggerCreate: startCreate }))
 
   return (
-    <div className="space-y-2 pt-4">
+    <div className="space-y-2">
       {fetching ? (
         <Loading className="py-8" />
       ) : (

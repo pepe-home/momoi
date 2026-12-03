@@ -54,7 +54,7 @@ export function MarkdownView({ content, isUser }: MarkdownViewProps) {
         const name = decodeURIComponent(hrefStr.slice('x-mention:'.length))
         return (
           <span
-            className={`inline-flex items-center gap-0.5 px-1 py-0.5 rounded-md font-medium text-sm border align-baseline select-none ${
+            className={`inline-flex items-center gap-1 px-1 py-0.5 rounded-md font-medium text-sm border align-baseline select-none ${
               isUser
                 ? 'bg-muted text-muted-foreground border-border'
                 : 'bg-primary/10 text-primary border-primary/20'

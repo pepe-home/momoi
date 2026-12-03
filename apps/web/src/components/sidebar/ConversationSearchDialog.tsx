@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../ui/dialog'
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../ui/dialog'
+import { Button } from '../ui/button'
 import { Input } from '../ui/input'
 import { Spinner } from '../ui/spinner'
 import { MessageSquare, MessagesSquare, Map, Search } from 'lucide-react'
@@ -154,6 +155,13 @@ export function ConversationSearchDialog({ open, onClose, onSelect }: Conversati
             </button>
           ))}
         </div>
+
+        {/* 唯一的关闭入口：点遮罩与 Esc 已禁用 */}
+        <DialogFooter className="border-t p-3">
+          <Button variant="outline" onClick={onClose}>
+            {t('common.cancel')}
+          </Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   )

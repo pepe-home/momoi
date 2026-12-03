@@ -118,6 +118,12 @@ export function LinkedAccountsDialog({ open, onOpenChange }: LinkedAccountsDialo
               </div>
             </div>
           </div>
+
+          <DialogFooter>
+            <Button variant="outline" onClick={() => onOpenChange(false)}>
+              {t('common.ok')}
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
 

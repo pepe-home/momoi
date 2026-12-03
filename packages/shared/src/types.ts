@@ -78,6 +78,21 @@ export interface Workspace {
   updated_at: number
 }
 
+/** GET /api/workspaces/:id/conversations 响应条目（右栏「工作区产物」按会话分组） */
+export interface WorkspaceConversationBrief {
+  id: string
+  title: string
+  type: Conversation['type']
+  updated_at: number
+}
+
+/** GET /api/files/:convId/list 响应条目（相对沙箱根的路径；目录以 '/' 结尾） */
+export interface WorkspaceEntry {
+  name: string
+  type: 'file' | 'directory'
+  size: number
+}
+
 /** GET /api/conversations/search 响应条目 */
 export interface ConversationSearchResult {
   conversation: Pick<Conversation, 'id' | 'title' | 'type' | 'agent_id' | 'updated_at' | 'workspace_id'>

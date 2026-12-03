@@ -140,7 +140,7 @@ export const MessageBubble = React.memo(function MessageBubble({
         placeholder={t('chat.editMessagePlaceholder')}
         aria-label={t('chat.editMessage')}
       />
-      <div className="mt-1.5 flex items-center justify-end gap-2">
+      <div className="mt-2 flex items-center justify-end gap-2">
         <Button variant="ghost" size="sm" onClick={cancelEditing} disabled={saving}>
           {t('common.cancel')}
         </Button>
@@ -189,7 +189,7 @@ export const MessageBubble = React.memo(function MessageBubble({
                   </>
                 ) : !isUser ? (
                   /* Streaming placeholder — content not yet arrived */
-                  <div className={`inline-block max-w-full rounded-lg px-4 py-2.5 bg-card/60 backdrop-blur-sm border`}>
+                  <div className={`inline-block max-w-full rounded-lg px-4 py-3 bg-card/60 backdrop-blur-sm border`}>
                     {message.streaming && !message.content ? (
                       <div className="flex gap-1">
                         <span className="w-2 h-2 bg-current rounded-full animate-bounce" style={{ animationDelay: '0ms' }} />
@@ -206,7 +206,7 @@ export const MessageBubble = React.memo(function MessageBubble({
                 {isUser && (
                   <div className="mb-1">
                     <div
-                      className={`inline-block max-w-full rounded-lg px-4 py-2.5 text-left backdrop-blur-sm ${
+                      className={`inline-block max-w-full rounded-lg px-4 py-3 text-left backdrop-blur-sm ${
                         isWorld ? 'border border-amber-500/30 bg-amber-500/60 text-amber-900 dark:text-amber-100' : 'bg-primary/60 text-primary-foreground'
                       }`}
                     >
@@ -227,7 +227,7 @@ export const MessageBubble = React.memo(function MessageBubble({
 
             {/* Attachments */}
             {message.attachments && message.attachments.length > 0 && (
-              <div className={`mb-2 ${isUser ? 'flex flex-wrap gap-1.5 justify-end' : ''}`}>
+              <div className={`mb-2 ${isUser ? 'flex flex-wrap gap-2 justify-end' : ''}`}>
                 <AttachmentList attachments={message.attachments} />
               </div>
             )}
@@ -311,7 +311,7 @@ function groupAndRenderTrace(trace: TraceEntry[], streaming?: boolean, verbose?:
     } else {
       // text
       elements.push(
-        <div key={`text-${i}`} className={`inline-block max-w-full rounded-lg px-4 py-2.5 bg-card/60 backdrop-blur-sm border mb-1`}>
+        <div key={`text-${i}`} className={`inline-block max-w-full rounded-lg px-4 py-3 bg-card/60 backdrop-blur-sm border mb-1`}>
           <MessageContent content={entry.text} streaming={streaming && i === trace.length - 1} isUser={false} />
         </div>
       )
@@ -322,7 +322,7 @@ function groupAndRenderTrace(trace: TraceEntry[], streaming?: boolean, verbose?:
   // This bridges the gap between thinking blocks and the first real response.
   if (streaming && !trace.some((e) => e.type === 'text')) {
     elements.push(
-      <div key="loading-dots" className={`inline-block max-w-full rounded-lg px-4 py-2.5 bg-card/60 backdrop-blur-sm border mb-1`}>
+      <div key="loading-dots" className={`inline-block max-w-full rounded-lg px-4 py-3 bg-card/60 backdrop-blur-sm border mb-1`}>
         <div className="flex gap-1">
           <span className="w-2 h-2 bg-current rounded-full animate-bounce" style={{ animationDelay: '0ms' }} />
           <span className="w-2 h-2 bg-current rounded-full animate-bounce" style={{ animationDelay: '150ms' }} />
@@ -349,7 +349,7 @@ function ToolCallStack({ entries, streaming }: { entries: TraceEntry[]; streamin
     <div className="mb-1">
       <button
         onClick={() => setExpanded(!expanded)}
-        className="text-xs bg-muted/60 backdrop-blur-sm rounded-md px-3 py-1.5 flex items-center gap-2 min-w-0 hover:bg-muted/80 transition-colors w-full text-left"
+        className="text-xs bg-muted/60 backdrop-blur-sm rounded-md px-3 py-2 flex items-center gap-2 min-w-0 hover:bg-muted/80 transition-colors w-full text-left"
       >
         <ChevronRight className={`h-3 w-3 transition-transform flex-shrink-0 ${expanded ? 'rotate-90' : ''}`} />
         <span className="font-medium">
@@ -377,7 +377,7 @@ function ToolCallDetail({ tc }: { tc: Extract<TraceEntry, { type: 'tool_call' }>
   return (
     <div>
       <div
-        className="text-xs bg-muted/60 backdrop-blur-sm rounded-md px-3 py-1.5 min-w-0 cursor-pointer"
+        className="text-xs bg-muted/60 backdrop-blur-sm rounded-md px-3 py-2 min-w-0 cursor-pointer"
         onClick={() => tc.result && setShowFull(!showFull)}
       >
         <div className="flex items-center gap-2">
@@ -395,7 +395,7 @@ function ToolCallDetail({ tc }: { tc: Extract<TraceEntry, { type: 'tool_call' }>
         )}
       </div>
       {tc.artifacts && tc.artifacts.length > 0 && (
-        <div className="flex flex-wrap gap-1.5 mt-1">
+        <div className="flex flex-wrap gap-2 mt-1">
           {tc.artifacts.map((art, i) => (
             <AttachmentCard key={i} attachment={{
               url: art.downloadUrl,

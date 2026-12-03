@@ -37,6 +37,10 @@ interface ChatPanelProps {
   viewLoading?: boolean
   onSend: (text: string, thinkingMode?: boolean, attachments?: Array<{ url: string; name: string; size: number; type: string }>, agentId?: string | null, groupMode?: boolean, groupAgentIds?: string[], infiniteMode?: boolean) => void | Promise<void>
   onCancel: () => void
+  /** 新建工作流：透传给输入框 + 菜单 */
+  onNewWorkflow?: () => void
+  /** 已保存过工作流配置：菜单项据此打对勾 */
+  workflowConfigured?: boolean
   /** 编辑消息：用户消息触发截断 + 重新作答；AI 消息只改历史内容 */
   onEditMessage: (index: number, content: string) => Promise<boolean>
   /** 强制合规重试（单聊）：回退消息后以 _force_compliance 标记重发 */
@@ -70,7 +74,6 @@ interface ChatPanelProps {
   newChatWorkspaceId?: string | null
   onNewChatWorkspaceChange?: (id: string | null) => void
   /** 当前会话归属的工作区（会话不可移动；草稿态无意义） */
-  conversationWorkspaceId?: string | null
   /** Ask user tool */
   pendingQuestion?: (import('@momoi/shared/types').ServerMessage & { type: 'ask_user' }) | null
   onSendAnswer?: (answer: string, selectedOptions?: string[]) => void
@@ -105,11 +108,11 @@ function standingArtHeight(isMobile: boolean): string {
 }
 
 export function ChatPanel({
-  messages, loading, viewLoading, onSend, onCancel, onEditMessage, onForceRetry, onForceRetryGroup, backgroundImage, isMobile = false, supportAttachments, supportInfiniteMode,
+  messages, loading, viewLoading, onSend, onCancel, onNewWorkflow, workflowConfigured, onEditMessage, onForceRetry, onForceRetryGroup, backgroundImage, isMobile = false, supportAttachments, supportInfiniteMode,
   agents, agentsLoading, selectedAgentId, activeAgentId, onAgentChange,
   isGroup, isQqGroup, isWorld, groupAgents, onSendGroup,
   infiniteMode = false, onInfiniteModeChange,
-  workspaces, newChatWorkspaceId, onNewChatWorkspaceChange, conversationWorkspaceId,
+  workspaces, newChatWorkspaceId, onNewChatWorkspaceChange,
   pendingQuestion, onSendAnswer, onSkipAnswer,
   recommendedQuestions,
   followupQuestions,
@@ -188,9 +191,7 @@ export function ChatPanel({
   // Time-of-day greeting — 7 bands
   const timeGreeting = useMemo(() => {
     const now = new Date()
-    const hour = now.getHours()
-    const minute = now.getMinutes()
-    const timeInMinutes = hour * 60 + minute
+    const timeInMinutes = now.getHours() * 60 + now.getMinutes()
 
     if (timeInMinutes >= 360 && timeInMinutes < 510) return t('chat.greetingMorning')       // 06:00-08:29
     if (timeInMinutes >= 510 && timeInMinutes < 660) return t('chat.greetingLateMorning')    // 08:30-10:59
@@ -401,16 +402,28 @@ export function ChatPanel({
             <div className="w-full max-w-3xl">
               <div className="mb-4 px-4">
                 {isWorld ? (
-                  <h2 className="text-xl font-semibold">{t('workflow.worldTitle')}</h2>
+                  <h2 className="text-xl font-semibold flex items-center justify-center gap-1 flex-wrap text-center">
+                    <span>{timeGreeting}{t('chat.greetingSuffix')}</span>
+                    <Select value={selectedAgentId || ''} onValueChange={(v) => onAgentChange?.(v)}>
+                      <SelectTrigger className="h-auto w-auto gap-1 border-none bg-transparent p-0 text-xl font-semibold text-primary shadow-none underline decoration-primary/30 underline-offset-4 hover:decoration-primary focus-visible:ring-2 focus-visible:ring-ring [&>svg]:h-5 [&>svg]:w-5" aria-label={t('chat.targetAgent')}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {agents!.map((a) => (
+                          <SelectItem key={a.id} value={a.id} className="text-base">{a.name}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </h2>
                 ) : isGroup ? (
                   <h2 className="text-xl font-semibold">{t('chat.groupGreeting')}</h2>
                 ) : agentsLoading ? (
                   <Loading className="py-6" />
                 ) : hasAgents ? (
-                  <h2 className="text-xl font-semibold flex items-center gap-1 flex-wrap">
+                  <h2 className="text-xl font-semibold flex items-center justify-center gap-1 flex-wrap text-center">
                     <span>{timeGreeting}{t('chat.greetingSuffix')}</span>
                     <Select value={selectedAgentId || ''} onValueChange={(v) => onAgentChange?.(v)}>
-                      <SelectTrigger className="h-auto w-auto gap-1 border-none bg-transparent p-0 text-xl font-semibold text-primary shadow-none underline decoration-primary/30 underline-offset-4 hover:decoration-primary focus:ring-0 focus:ring-offset-0 data-[state=open]:decoration-primary [&_svg]:h-5 [&_svg]:w-5">
+                      <SelectTrigger className="h-auto w-auto gap-1 border-none bg-transparent p-0 text-xl font-semibold text-primary shadow-none underline decoration-primary/30 underline-offset-4 hover:decoration-primary focus-visible:ring-2 focus-visible:ring-ring [&>svg]:h-5 [&>svg]:w-5" aria-label={t('chat.targetAgent')}>
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -421,7 +434,7 @@ export function ChatPanel({
                     </Select>
                   </h2>
                 ) : (
-                  <h2 className="text-xl font-semibold text-destructive">{t('settings.agentRequired')}</h2>
+                  <h2 className="text-center text-xl font-semibold text-destructive">{t('settings.agentRequired')}</h2>
                 )}
               </div>
 
@@ -434,7 +447,6 @@ export function ChatPanel({
                 workspaces={workspaces}
                 newChatWorkspaceId={newChatWorkspaceId}
                 onNewChatWorkspaceChange={onNewChatWorkspaceChange}
-                conversationWorkspaceId={conversationWorkspaceId}
                 supportAttachments={supportAttachments}
                 supportInfiniteMode={supportInfiniteMode}
                 noAgents={noAgents}
@@ -447,6 +459,8 @@ export function ChatPanel({
                 contextWindow={contextWindow}
                 conversationWorkspaceName={conversationWorkspaceName}
                 onCancel={onCancel}
+                onNewWorkflow={hasMessages ? undefined : onNewWorkflow}
+                workflowConfigured={workflowConfigured}
               />
 
               {/* Recommended questions */}
@@ -525,7 +539,6 @@ export function ChatPanel({
               workspaces={workspaces}
               newChatWorkspaceId={newChatWorkspaceId}
               onNewChatWorkspaceChange={onNewChatWorkspaceChange}
-              conversationWorkspaceId={conversationWorkspaceId}
               supportAttachments={supportAttachments}
               supportInfiniteMode={supportInfiniteMode}
               noAgents={noAgents}
@@ -547,6 +560,8 @@ export function ChatPanel({
               contextWindow={contextWindow}
               conversationWorkspaceName={conversationWorkspaceName}
               onCancel={onCancel}
+              onNewWorkflow={hasMessages ? undefined : onNewWorkflow}
+              workflowConfigured={workflowConfigured}
             />
           </>
         )}

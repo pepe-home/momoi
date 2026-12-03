@@ -59,7 +59,7 @@ export function QuestionBar({ questions, onAnswer, onSkip }: QuestionBarProps) {
           <div key={qi} className="mb-3 last:mb-0">
             {/* Header chip */}
             {q.header && (
-              <span className="inline-block text-xs font-medium bg-primary/10 text-primary rounded-full px-2 py-0.5 mb-1.5">
+              <span className="inline-block text-xs font-medium bg-primary/10 text-primary rounded-full px-2 py-0.5 mb-2">
                 {q.header}
               </span>
             )}
@@ -78,7 +78,7 @@ export function QuestionBar({ questions, onAnswer, onSkip }: QuestionBarProps) {
                       onClick={() => toggleOption(qi, opt.label, q.multiSelect)}
                       disabled={submitting}
                       className={`
-                        inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm
+                        inline-flex items-center gap-2 px-3 py-2 rounded-full text-sm
                         border transition-colors
                         ${isSelected
                           ? 'bg-primary text-primary-foreground border-primary'
@@ -104,7 +104,7 @@ export function QuestionBar({ questions, onAnswer, onSkip }: QuestionBarProps) {
                 onChange={(e) => setFreeText(e.target.value)}
                 placeholder={t('chat.askUser.placeholder', '输入你的回答...')}
                 disabled={submitting}
-                className="flex-1 bg-background border rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 disabled:opacity-50"
+                className="flex-1 bg-background border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 disabled:opacity-50"
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && canSubmit) handleSubmit()
                 }}
@@ -127,7 +127,7 @@ export function QuestionBar({ questions, onAnswer, onSkip }: QuestionBarProps) {
           <button
             onClick={handleSubmit}
             disabled={!canSubmit || submitting}
-            className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-sm font-medium bg-primary text-primary-foreground hover:bg-primary/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-full text-sm font-medium bg-primary text-primary-foreground hover:bg-primary/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {submitting ? (
               <span className="w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin" />

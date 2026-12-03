@@ -61,7 +61,7 @@ export const SkillManager = forwardRef<SkillManagerHandle>(function SkillManager
   useImperativeHandle(ref, () => ({ triggerUpload: () => fileInputRef.current?.click() }))
 
   return (
-    <div className="space-y-4 pt-4">
+    <div className="space-y-4">
       <input ref={fileInputRef} type="file" accept=".zip" className="hidden" hidden onChange={handleUpload} />
       {uploadError && <p className="text-sm text-destructive">{uploadError}</p>}
       {fetching ? (

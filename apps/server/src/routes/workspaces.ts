@@ -12,8 +12,8 @@
 import { Hono } from 'hono'
 import { randomUUID } from 'crypto'
 import { ErrCode } from '@momoi/shared/errors'
-import { db, workspaces } from '../db/index.js'
-import { eq, and, asc } from 'drizzle-orm'
+import { db, workspaces, conversations } from '../db/index.js'
+import { eq, and, asc, desc, sql } from 'drizzle-orm'
 import { userAuthMiddleware } from '../middleware/userAuth.js'
 import { ApiError } from '../lib/apiError.js'
 import { broadcastConversationSync } from '../lib/realtime.js'
@@ -134,4 +134,30 @@ workspacesRoute.delete('/:id', async (c) => {
   trackUserActivity(userId).catch(() => {})
 
   return c.json({ success: true })
+})
+
+// 成员会话（右栏「工作区产物」按会话分组展示用）：与侧栏 membersOf 同口径——
+// 仅本工作区、未归档；悬空防御由 resolveWorkspaceAnchor 之外的查询保证
+// （工作区必须存在且属本人，否则 404）。
+workspacesRoute.get('/:id/conversations', async (c) => {
+  const userId = getUserId(c)
+  if (!userId) throw new ApiError(ErrCode.UNAUTHORIZED)
+  const wsId = c.req.param('id')
+  if (!(await findWorkspace(wsId, userId))) throw new ApiError(ErrCode.WS_NOT_FOUND)
+
+  const rows = await db.select({
+    id: conversations.id,
+    title: conversations.title,
+    type: conversations.type,
+    updated_at: conversations.updated_at,
+  }).from(conversations)
+    .where(and(
+      eq(conversations.user_id, userId),
+      eq(conversations.workspace_id, wsId),
+      sql`${conversations.deleted_at} IS NULL`,
+    ))
+    .orderBy(desc(conversations.updated_at))
+    .all()
+
+  return c.json({ conversations: rows })
 })

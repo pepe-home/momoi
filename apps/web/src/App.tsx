@@ -6,7 +6,7 @@ import { useAdminPanel } from './hooks/useAdminPanel'
 import { useDocsPanel } from './hooks/useDocsPanel'
 import { useMemoryPanel } from './hooks/useMemoryPanel'
 import { Sidebar } from './components/sidebar/Sidebar'
-import { NewWorkflowDialog, type WorldDraft } from './components/sidebar/NewWorkflowDialog'
+import { NewWorkflowDialog, type WorldDraft, type WorkflowConfig } from './components/sidebar/NewWorkflowDialog'
 import { LawsEditor, type WorldEditDraft } from './components/sidebar/LawsEditor'
 import { ChatPanel } from './components/chat/ChatPanel'
 import { ChangePinDialog } from './components/settings/ChangePinDialog'
@@ -20,14 +20,12 @@ import { Input } from './components/ui/input'
 import { useToast } from './components/ui/toast'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from './components/ui/dialog'
 import { ConversationSearchDialog } from './components/sidebar/ConversationSearchDialog'
-import { PanelLeft, X, Check, Eye, EyeOff } from 'lucide-react'
+import { PanelLeft, PanelLeftClose, PanelRight, PanelRightClose, Search, X, Check, Eye, EyeOff } from 'lucide-react'
+import { WorkspacePanel } from './components/shell/WorkspacePanel'
+import { AboutDialog } from './components/shell/AboutDialog'
 import { api, getUser, clearSession, setSessionExpiry, getTokenExpiresAt } from './lib/api'
 import { ensureLocale, errT } from './i18n'
 import type { WorldStateDef, WorldStateValues } from '@momoi/shared/types'
-// 静态导入：模块零依赖且体积 ~1 KB，且 isPushSupported 每次渲染都要同步调用，
-// 模块本就在主包中——动态导入不产生任何分包收益（曾因此触发
-// INEFFECTIVE_DYNAMIC_IMPORT 警告），故统一走静态导入。
-import { isPushSupported, subscribePush, unsubscribePush } from './lib/push-subscription'
 
 // LawsEditor props 的稳定空值引用：身份参与 useEffect 依赖，不能每次渲染新建
 // （新建会让「编辑世界」对话框在打开状态下每次渲染都重置未保存的草稿）
@@ -61,6 +59,7 @@ export function App() {
   const [supportInfiniteMode, setSupportInfiniteMode] = useState(true)
   const [allowImConversations, setAllowImConversations] = useState(true)
   const [showGithub, setShowGithub] = useState(true)
+  const [aboutOpen, setAboutOpen] = useState(false)
   const [recommendedQuestions, setRecommendedQuestions] = useState<string[]>([])
   const [followupQuestions, setFollowupQuestions] = useState<string[]>([])
   const [contextWindow, setContextWindow] = useState(128000)
@@ -116,6 +115,8 @@ export function App() {
   // 移动端判定走 JS（不依赖 CSS 媒体查询）——钉钉 Android 内置内核会丢弃
   // 响应式规则，导致侧边栏在那里永远展开、无法收起。
   const [isMobile, setIsMobile] = useState(() => typeof window !== 'undefined' && window.innerWidth < 768)
+  /** 右栏（当前工作区产物）：桌面收起为 0 宽，移动端浮层滑入 */
+  const [artifactsOpen, setArtifactsOpen] = useState(false)
 
   // Group chat: agent selection dialog
   const [groupDialogOpen, setGroupDialogOpen] = useState(false)
@@ -267,7 +268,7 @@ export function App() {
     setIsAdminUser(false)
     // Leave admin view (if open) and return home
     admin.close()
-    if (window.location.hash === '#/settings') {
+    if (window.location.hash.startsWith('#/settings')) {
       history.replaceState(null, '', window.location.pathname + window.location.search)
     }
     // Clear current session LOCALLY. 绝不能在这里调 chat.createConversation()：
@@ -391,6 +392,7 @@ export function App() {
     api.getAppName().then((r) => {
       setStandAlone(r.stand_alone === true)
       setAppName(r.app_name)
+
       if (r.app_favicon) {
         const link = document.getElementById('favicon') as HTMLLinkElement | null
         if (link) link.href = r.app_favicon
@@ -438,7 +440,7 @@ export function App() {
     const handleResize = () => {
       const mobile = window.innerWidth < 768
       setIsMobile(mobile)
-      if (mobile && !wasMobile) setSidebarOpen(false)
+      if (mobile && !wasMobile) { setSidebarOpen(false); setArtifactsOpen(false) }
       wasMobile = mobile
     }
     window.addEventListener('resize', handleResize)
@@ -478,11 +480,10 @@ export function App() {
   const admin = useAdminPanel({
     isAdminUser,
     standAlone: standAlone === true,
-    sidebarOpen,
-    setSidebarOpen,
     onConfigChanged: useCallback(() => {
       api.getAppName().then((r) => {
         setAppName(r.app_name)
+
         if (r.app_favicon) {
           const link = document.getElementById('favicon') as HTMLLinkElement | null
           if (link) link.href = r.app_favicon
@@ -504,8 +505,16 @@ export function App() {
       }).catch(() => {})
     }, []),
   })
-  const docs = useDocsPanel({ sidebarOpen, setSidebarOpen })
-  const memory = useMemoryPanel({ agents, sidebarOpen, setSidebarOpen })
+  const docs = useDocsPanel()
+  const memory = useMemoryPanel({ agents })
+
+  /** 主界面上的对话框：任一打开时，顶栏的边栏 / 搜索按钮随之隐去——
+      它们属于主界面，不该浮在对话框遮罩之上。 */
+  const anyDialogOpen =
+    aboutOpen || searchOpen || newWsOpen || deleteWsId !== null ||
+    mergeSourceId !== null || deleteConvId !== null || lawsEditorOpen ||
+    groupDialogOpen || groupManageOpen ||
+    docs.panelOpen || memory.panelOpen || admin.panelOpen
 
   const [changePinOpen, setChangePinOpen] = useState(false)
   const [changeUsernameOpen, setChangeUsernameOpen] = useState(false)
@@ -514,52 +523,6 @@ export function App() {
   const [imBindConvId, setImBindConvId] = useState<string | null>(null)
   const [imBindAgentId, setImBindAgentId] = useState<string>('')
   const [introOpen, setIntroOpen] = useState(false)
-  // Push notification toggle — persisted in localStorage, only shown when push is supported
-  const [pushEnabled, setPushEnabled] = useState(() => localStorage.getItem('momoi_push_enabled') === 'true')
-  const pushSupported = isPushSupported()
-  const handlePushToggle = useCallback(async () => {
-    if (pushEnabled) {
-      // Turning off: unsubscribe and forget
-      await unsubscribePush()
-      setPushEnabled(false)
-      localStorage.removeItem('momoi_push_enabled')
-    } else {
-      // Turning on: request permission — modern Chrome always shows the
-      // HTML-based permission dialog on user gesture. Only resolves to
-      // "denied" silently when user has blocked the site in browser settings.
-      const result = await Notification.requestPermission()
-      if (result === 'granted' && currentUser) {
-        await subscribePush(currentUser)
-        setPushEnabled(true)
-        localStorage.setItem('momoi_push_enabled', 'true')
-      } else if (result === 'denied') {
-        toast({ title: t('menu.pushDeniedHint'), variant: 'info' })
-      }
-    }
-  }, [pushEnabled, currentUser, t, toast])
-
-  // Sync toggle when permission is revoked externally（用户去浏览器设置里关掉通知 → 自动关开关）
-  // Deliberately does NOT re-enable when permission is granted externally —
-  // that path is handled by the explicit toggle click.
-  useEffect(() => {
-    if (!pushSupported) return
-    navigator.permissions?.query({ name: 'notifications' as PermissionName }).then(perm => {
-      const sync = () => {
-        // Only react to externally revoked permission — never override explicit user off
-        if (Notification.permission !== 'granted' && localStorage.getItem('momoi_push_enabled') === 'true') {
-          setPushEnabled(false)
-          localStorage.removeItem('momoi_push_enabled')
-        }
-      }
-      perm.onchange = async () => {
-        // Small delay so Notification.permission reflects the new state
-        await new Promise(r => setTimeout(r, 100))
-        sync()
-      }
-      // Also check on first load: if we stored enabled but permission is now denied
-      sync()
-    }).catch(() => {})
-  }, [pushSupported])
   // Auto-show the first-use introduction once per browser (all login entries
   // — PIN verify / PIN setup / OIDC / stand-alone — funnel through
   // setCurrentUser; a page refresh restores currentUser in the useState
@@ -567,11 +530,7 @@ export function App() {
   useEffect(() => {
     if (!currentUser) return
     if (localStorage.getItem('momoi_intro_seen') !== 'true') setIntroOpen(true)
-    // Auto-subscribe if permission was already granted and toggle is on
-    if (pushEnabled && Notification.permission === 'granted') {
-      subscribePush(currentUser)
-    }
-  }, [currentUser, pushEnabled])
+  }, [currentUser])
 
   // ⚠ Rules of Hooks：以下回调/记忆化 Hook 必须位于本组件所有「条件早退」
   // （oidcRegisterInfo / !currentUser）之前。它们曾被放在早退之后，导致登录/
@@ -579,10 +538,21 @@ export function App() {
   // "Rendered more/fewer hooks than during the previous render"，
   // 整树卸载 → 白屏，需手动刷新恢复。
   // Stable callbacks for Sidebar (prevent inline arrow re-creation on every render)
-  const handleNewGroup = useCallback(() => setGroupDialogOpen(true), [])
+  /** 已保存的工作流配置（草稿态）：再次打开对话框时回填，并作为菜单的对勾依据 */
+  const [workflowConfig, setWorkflowConfig] = useState<WorkflowConfig | null>(null)
+  /** 有已保存的配置 = 工作流已就绪；会话发出首条消息后随即复位（不再是「新」的） */
+  const workflowConfigured = !!workflowConfig
+  useEffect(() => {
+    // 离开草稿态（任意会话开始）即视为配置已消费
+    if (chat.activeId) setWorkflowConfig(null)
+  }, [chat.activeId])
   /** 新建会话（进入草稿态）。目标工作区由输入框下拉的当前选择决定
    *  （chat.newChatWorkspaceId，见 useChat），此处无需传参。 */
-  const handleNewChat = useCallback(() => chat.createConversation(), [chat.createConversation])
+  /** 侧栏「新聊天」：传入工作区（空串 = 未分组），首项入口据此创建 */
+  const handleNewChat = useCallback((workspaceId?: string) => {
+    chat.createConversation(workspaceId)
+    if (isMobile) setSidebarOpen(false)
+  }, [chat.createConversation, isMobile])
   /** 打开会话搜索 */
   const handleOpenSearch = useCallback(() => setSearchOpen(true), [])
   /** 打开新建工作区对话框 */
@@ -662,11 +632,12 @@ export function App() {
   const handleLinkAccount = useCallback(() => setLinkedAccountsOpen(true), [])
   // Closing the introduction by ANY means (X / Esc / overlay / "Get started")
   // marks it as seen — it can always be reopened from the sidebar app name.
+  /** 重新打开首次使用引导（原入口是侧栏顶部 app 名，现为「关于」标题） */
+  const handleShowIntro = useCallback(() => setIntroOpen(true), [])
   const handleIntroOpenChange = useCallback((open: boolean) => {
     setIntroOpen(open)
     if (!open) localStorage.setItem('momoi_intro_seen', 'true')
   }, [])
-  const handleShowIntro = useCallback(() => setIntroOpen(true), [])
 
   const activeAgentId = useMemo(
     () => chat.conversations.find((c) => c.id === chat.activeId)?.agent_id || null,
@@ -733,54 +704,95 @@ export function App() {
           ? `absolute inset-y-0 left-0 z-50 w-72 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}`
           : `relative ${sidebarOpen ? 'w-72' : 'w-0 border-r-0'}`}
       `}>
-        {/* Sidebar — admin mode: management nav; docs mode: doc tree; otherwise: conversations */}
-        {admin.viewOpen ? admin.sidebarNode
-          : docs.viewOpen ? docs.sidebarNode
-          : memory.viewOpen ? memory.sidebarNode
-          : (
-          <Sidebar
-            conversations={chat.conversations}
-            workspaces={chat.workspaces}
-            activeId={chat.activeId}
-            onSelect={handleSelectConversation}
-            onNew={handleNewChat}
-            onNewGroup={handleNewGroup}
-            onRename={chat.renameConversation}
-            onArchive={handleArchiveConversation}
-            onExport={chat.exportConversation}
-            onOpenSearch={handleOpenSearch}
-            onNewWorkspace={handleOpenNewWorkspace}
-            onRenameWorkspace={handleRenameWorkspace}
-            onDeleteWorkspace={handleDeleteWorkspace}
-            onMerge={handleMergeConversation}
-            onManageGroupAgents={handleManageGroupAgents}
-            onManageWorldMembers={handleManageGroupAgents}
-            onEditWorldLaws={handleOpenLawsEditor}
-            onContinueOnIm={allowImConversations ? handleContinueOnIm : undefined}
-            appName={appName}
-            currentUser={currentUser}
-            showGithub={showGithub}
-            // Stand-alone mode: the fixed 'admin' identity cannot be renamed,
-            // re-PIN'd, OIDC-linked, or logged out — hide those entries.
-            onChangePin={standAlone ? undefined : handleChangePin}
-            onChangeUsername={standAlone ? undefined : handleChangeUsername}
-            onLinkAccount={standAlone ? undefined : handleLinkAccount}
-            onLogout={standAlone ? undefined : handleLogout}
-            language={i18n.language}
-            onLanguageChange={handleLanguageChange}
-            theme={theme}
-            onThemeChange={setTheme}
-            onAdminSettings={isAdminUser ? admin.open : undefined}
-            onDocs={docs.open}
-            onMemory={memory.open}
-            onShowIntro={handleShowIntro}
-            standAlone={standAlone === true}
-            pushSupported={pushSupported}
-            pushEnabled={pushEnabled}
-            onPushToggle={handlePushToggle}
-            unreadCounts={chat.unreadCounts}
-          />
+        {/* Sidebar — 文档 / 记忆 / 设置已改为对话框，左栏始终是会话列表 */}
+        <Sidebar
+          conversations={chat.conversations}
+          workspaces={chat.workspaces}
+          activeId={chat.activeId}
+          onSelect={handleSelectConversation}
+          onNew={handleNewChat}
+          onRename={chat.renameConversation}
+          onArchive={handleArchiveConversation}
+          onExport={chat.exportConversation}
+          onNewWorkspace={handleOpenNewWorkspace}
+          onRenameWorkspace={handleRenameWorkspace}
+          onDeleteWorkspace={handleDeleteWorkspace}
+          onMerge={handleMergeConversation}
+          onManageGroupAgents={handleManageGroupAgents}
+          onManageWorldMembers={handleManageGroupAgents}
+          onEditWorldLaws={handleOpenLawsEditor}
+          onContinueOnIm={allowImConversations ? handleContinueOnIm : undefined}
+          currentUser={currentUser}
+          onAbout={() => setAboutOpen(true)}
+          // Stand-alone mode: the fixed 'admin' identity cannot be renamed,
+          // re-PIN'd, OIDC-linked, or logged out — hide those entries.
+          onChangePin={standAlone ? undefined : handleChangePin}
+          onChangeUsername={standAlone ? undefined : handleChangeUsername}
+          onLinkAccount={standAlone ? undefined : handleLinkAccount}
+          onLogout={standAlone ? undefined : handleLogout}
+          language={i18n.language}
+          onLanguageChange={handleLanguageChange}
+          theme={theme}
+          onThemeChange={setTheme}
+          onAdminSettings={isAdminUser ? admin.open : undefined}
+          onDocs={docs.open}
+          onMemory={memory.open}
+          standAlone={standAlone === true}
+          unreadCounts={chat.unreadCounts}
+        />
+      </div>
+
+      {/* 左栏控制：浮动在左上角（Grok 式），不随侧栏收起而移动；对话框打开时整体隐去 */}
+      <div
+        className={`absolute left-3 top-0 z-[60] flex items-center gap-1 transition-opacity ${anyDialogOpen ? 'opacity-0 pointer-events-none' : ''}`}
+        style={{ height: '60px' }}
+      >
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-8 w-8 text-muted-foreground hover:text-foreground hover:bg-accent/50"
+          onClick={() => {
+            const next = !sidebarOpen
+            setSidebarOpen(next)
+            // 左右栏互斥仅限移动端浮层；桌面端两者可同时展开
+            if (next && isMobile) setArtifactsOpen(false)
+          }}
+          title={t('sidebar.toggle')}
+        >
+          {sidebarOpen ? <PanelLeftClose className="h-4 w-4" /> : <PanelLeft className="h-4 w-4" />}
+        </Button>
+        {/* 搜索：仅在左侧边栏展开时出现，贴边栏控制右侧 */}
+        {sidebarOpen && (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-8 w-8 text-muted-foreground hover:text-foreground hover:bg-accent/50"
+            onClick={handleOpenSearch}
+            title={t('sidebar.searchConversations')}
+          >
+            <Search className="h-4 w-4" />
+          </Button>
         )}
+      </div>
+
+      {/* 右栏控制：与左栏同层、固定于视口右上角——右栏展开时按钮不随内容区让位 */}
+      <div
+        className={`absolute right-3 top-0 z-[60] flex items-center gap-1 transition-opacity ${anyDialogOpen ? 'opacity-0 pointer-events-none' : ''}`}
+        style={{ height: '60px' }}
+      >
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-8 w-8 text-muted-foreground hover:text-foreground hover:bg-accent/50"
+          onClick={() => {
+            const next = !artifactsOpen
+            setArtifactsOpen(next)
+            if (next && isMobile) setSidebarOpen(false)
+          }}
+          title={artifactsOpen ? t('artifacts.hide') : t('artifacts.show')}
+        >
+          {artifactsOpen ? <PanelRightClose className="h-4 w-4" /> : <PanelRight className="h-4 w-4" />}
+        </Button>
       </div>
 
       {/* Mobile backdrop（同样由 JS 驱动，避免媒体查询失效） */}
@@ -791,89 +803,119 @@ export function App() {
         />
       )}
 
-      {/* Main area — admin mode: management content; docs mode: doc viewer; otherwise: chat */}
-        {admin.viewOpen ? admin.mainNode
-          : docs.viewOpen ? docs.mainNode
-          : memory.viewOpen ? memory.mainNode
-          : (
-          <div className="flex-1 flex flex-col min-w-0 relative">
-            {/* Top bar — gradient background, bottom aligned with sidebar top-bar */}
-            <div className="absolute inset-x-0 top-0 z-30 flex items-center justify-between px-3 shrink-0" style={{ height: '60px', background: 'linear-gradient(to bottom, hsl(var(--background)), transparent)' }}>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-8 w-8 hover:bg-accent/50"
-                onClick={() => setSidebarOpen(!sidebarOpen)}
-              >
-                <PanelLeft className="h-4 w-4" />
-              </Button>
-              {(chat.messages.length > 0 || chat.viewLoading) && (
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-8 w-8 hover:bg-accent/50"
-                  onClick={() => {
-                    const newVerbose = !verbose
-                    setVerbose(newVerbose)
-                    if (typeof window !== 'undefined') {
-                      localStorage.setItem('momoi_verbose', String(newVerbose))
-                    }
-                  }}
-                  title={verbose ? t('chat.hideThinking') : t('chat.showThinking')}
-                >
-                  {verbose ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
-                </Button>
-              )}
-            </div>
-            {/* Chat area */}
-            <ChatPanel
-              messages={chat.messages}
-              loading={chat.loading}
-              viewLoading={chat.viewLoading}
-              onSend={chat.sendMessage}
-              onCancel={chat.cancel}
-              onEditMessage={(index, content) =>
-                chat.editMessage(
-                  index,
-                  content,
-                  chat.isGroupMode ? chat.groupAgents.map((a: { id: string }) => a.id) : undefined,
-                )}
-              onForceRetry={chat.forceComplianceRetry}
-              onForceRetryGroup={chat.forceComplianceRetryGroup}
-              backgroundImage={backgroundImage}
-              isMobile={isMobile}
-              supportAttachments={supportAttachments}
-              supportInfiniteMode={supportInfiniteMode}
-              verbose={verbose}
-              agents={agents}
-              agentsLoading={agentsLoading}
-              selectedAgentId={selectedAgentId}
-              activeAgentId={activeAgentId}
-              onAgentChange={setSelectedAgentId}
-              isGroup={chat.isGroupMode}
-              isQqGroup={chat.isQqGroup}
-              isWorld={chat.isWorldMode}
-              groupAgents={chat.groupAgents}
-              onSendGroup={chat.sendGroupMessage}
-              infiniteMode={infiniteMode}
-              onInfiniteModeChange={handleInfiniteModeChange}
-              workspaces={chat.workspaces}
-              newChatWorkspaceId={chat.newChatWorkspaceId}
-              onNewChatWorkspaceChange={chat.setNewChatWorkspace}
-              conversationWorkspaceId={conversationWorkspaceId}
-              stats={activeStats}
-              contextWindow={contextWindow}
-              conversationWorkspaceName={conversationWorkspaceName ?? undefined}
-              pendingQuestion={chat.pendingQuestion}
-              onSendAnswer={(answer, selectedOptions) => chat.sendAnswer(chat.pendingQuestion?.question_id || '', answer, selectedOptions)}
-              onSkipAnswer={() => chat.sendAnswer(chat.pendingQuestion?.question_id || '', '', [])}
-              recommendedQuestions={recommendedQuestions}
-              followupQuestions={followupQuestions}
-              conversationId={chat.activeId}
-              onEnsureConversation={ensureConversation}
-            />
-          </div>
+      {/* Main area — 聊天常驻；文档 / 记忆 / 设置均以对话框浮于其上 */}
+      <div className="flex-1 flex flex-col min-w-0 relative">
+        {/* Top bar — gradient background, bottom aligned with sidebar top-bar */}
+        {/* 聊天区顶部的渐隐遮罩（纯视觉，点击穿透） */}
+        <div
+          className={`absolute inset-x-0 top-0 z-30 pointer-events-none [&>button]:pointer-events-auto transition-opacity ${anyDialogOpen ? 'opacity-0' : ''}`}
+          style={{ height: '60px', background: 'linear-gradient(to bottom, hsl(var(--background)), transparent)' }}
+        >
+          {(chat.messages.length > 0 || chat.viewLoading) && (
+            <Button
+              variant="ghost"
+              size="icon"
+              // 右栏收起时让位给右上角的右栏控制按钮；展开时紧贴内容区右缘
+              className={`absolute top-3.5 h-8 w-8 text-muted-foreground hover:text-foreground hover:bg-accent/50 ${artifactsOpen ? 'right-3' : 'right-12'}`}
+              onClick={() => {
+                const newVerbose = !verbose
+                setVerbose(newVerbose)
+                if (typeof window !== 'undefined') {
+                  localStorage.setItem('momoi_verbose', String(newVerbose))
+                }
+              }}
+              title={verbose ? t('chat.hideThinking') : t('chat.showThinking')}
+            >
+              {verbose ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
+            </Button>
+          )}
+        </div>
+        {/* Chat area */}
+        <ChatPanel
+          messages={chat.messages}
+          loading={chat.loading}
+          viewLoading={chat.viewLoading}
+          onSend={chat.sendMessage}
+          onCancel={chat.cancel}
+          onNewWorkflow={() => setGroupDialogOpen(true)}
+          workflowConfigured={workflowConfigured}
+          onEditMessage={(index, content) =>
+            chat.editMessage(
+              index,
+              content,
+              chat.isGroupMode ? chat.groupAgents.map((a: { id: string }) => a.id) : undefined,
+            )}
+          onForceRetry={chat.forceComplianceRetry}
+          onForceRetryGroup={chat.forceComplianceRetryGroup}
+          backgroundImage={backgroundImage}
+          isMobile={isMobile}
+          supportAttachments={supportAttachments}
+          supportInfiniteMode={supportInfiniteMode}
+          verbose={verbose}
+          agents={agents}
+          agentsLoading={agentsLoading}
+          selectedAgentId={selectedAgentId}
+          activeAgentId={activeAgentId}
+          onAgentChange={setSelectedAgentId}
+          isGroup={chat.isGroupMode}
+          isQqGroup={chat.isQqGroup}
+          isWorld={chat.isWorldMode}
+          groupAgents={chat.groupAgents}
+          onSendGroup={chat.sendGroupMessage}
+          infiniteMode={infiniteMode}
+          onInfiniteModeChange={handleInfiniteModeChange}
+          workspaces={chat.workspaces}
+          newChatWorkspaceId={chat.newChatWorkspaceId}
+          onNewChatWorkspaceChange={chat.setNewChatWorkspace}
+          stats={activeStats}
+          contextWindow={contextWindow}
+          conversationWorkspaceName={conversationWorkspaceName ?? undefined}
+          pendingQuestion={chat.pendingQuestion}
+          onSendAnswer={(answer, selectedOptions) => chat.sendAnswer(chat.pendingQuestion?.question_id || '', answer, selectedOptions)}
+          onSkipAnswer={() => chat.sendAnswer(chat.pendingQuestion?.question_id || '', '', [])}
+          recommendedQuestions={recommendedQuestions}
+          followupQuestions={followupQuestions}
+          conversationId={chat.activeId}
+          onEnsureConversation={ensureConversation}
+        />
+      </div>
+
+      {/* 右栏 · 当前工作区产物（移动端浮层，桌面端为 flex 子项） */}
+      <div className={`
+        flex-shrink-0 border-l bg-card
+        transition-all duration-300 overflow-hidden
+        ${isMobile
+          ? `absolute inset-y-0 right-0 z-50 w-72 ${artifactsOpen ? 'translate-x-0' : 'translate-x-full'}`
+          : `relative ${artifactsOpen ? 'w-72' : 'w-0 border-l-0'}`}
+      `}>
+        {/* key 让每次展开/切换会话都重新挂载：面板内无刷新按钮，靠重挂载拉新 */}
+        {artifactsOpen && (
+          <WorkspacePanel
+            key={`${artifactsOpen}-${conversationWorkspaceId ?? chat.activeId ?? ''}`}
+            workspaceId={conversationWorkspaceId}
+            workspaceName={conversationWorkspaceName}
+            activeConversationId={chat.activeId}
+          />
         )}
+      </div>
+
+      {isMobile && artifactsOpen && (
+        <div className="absolute inset-0 bg-black/50 z-40" onClick={() => setArtifactsOpen(false)} />
+      )}
+
+      {/* 文档 / 记忆 / 设置：带 tab 的对话框，不跳路由 */}
+      {docs.dialog}
+      {memory.dialog}
+      {admin.dialog}
+
+      {/* 关于：品牌 / commit hash / 源码（原侧栏 GitHub 图标） */}
+      <AboutDialog
+        open={aboutOpen}
+        onOpenChange={setAboutOpen}
+        appName={appName}
+        showGithub={showGithub}
+        onShowIntro={handleShowIntro}
+      />
 
       {/* Change PIN Dialog */}
       <ChangePinDialog
@@ -944,11 +986,16 @@ export function App() {
         }}
         agents={agents}
         agentsLoading={agentsLoading}
+        initial={workflowConfig}
         onConfirmGroup={async (agentIds) => {
           // 侧边栏不自动收回：选好 Agent 后停留在群聊新会话视图
           await chat.createGroupConversation(agentIds)
+          setWorkflowConfig({ mode: 'group', agentIds, laws: '', states: [] })
         }}
-        onConfirmWorld={handleConfirmWorld}
+        onConfirmWorld={async (agentIds, draft) => {
+          await handleConfirmWorld(agentIds, draft)
+          setWorkflowConfig({ mode: 'world', agentIds, laws: draft.laws, states: draft.states })
+        }}
       />
 
       {/* Group Member Management Dialog (same UI as new group agent selection) */}

@@ -1163,16 +1163,20 @@ export function useChat() {
    *  会话记录在「发出第一条消息」时由服务端创建（侧边栏同步出现）。
    *  目标工作区取输入框下拉的当前选择（newChatWorkspaceId），创建时锁定，
    *  之后不可移动。注意：不掐断其他会话正在进行的后台流（多会话并发的关键）。 */
-  const createConversation = useCallback(() => {
+  /** workspaceId：侧栏「新聊天」入口显式指定归属（未分组传空串）。
+   *  未传 = 沿用输入框下拉的当前选择（newChatWorkspaceId）。 */
+  const createConversation = useCallback((workspaceId?: string) => {
     const key = `${DRAFT_PREFIX}${++draftSeqRef.current}`
     ++loadGenRef.current // 作废在途的会话加载，防止慢响应覆盖新草稿
+    // 显式传参时同步为全局选择（空串 = 未分组），首条消息建会与输入框读同一个值
+    if (workspaceId !== undefined) setNewChatWorkspace(workspaceId || null)
     setViewKey(null, key)
     setDraftType('direct')
     // 草稿态无会话 ID，hash 归位
     if (window.location.hash) {
       history.replaceState(null, '', window.location.pathname + window.location.search)
     }
-  }, [setViewKey])
+  }, [setViewKey, setNewChatWorkspace])
 
   /** 新建群聊草稿：由 useGroupChat 传入所选 Agent，先暂存组态。
    *  会话记录在「发出第一条消息」时由服务端创建。

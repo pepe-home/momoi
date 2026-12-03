@@ -356,7 +356,7 @@ export function CharacterCard({ props }: CardComponentProps) {
       {status.kind === 'load-failed' && (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 px-4 text-center">
           <div className="text-xs text-destructive">{t('chat.card3dLoadFailed')}</div>
-          <div className="max-w-full break-all text-[11px] text-muted-foreground">
+          <div className="max-w-full break-all text-xs text-muted-foreground">
             {status.messageKey ? t(status.messageKey) : status.message}
           </div>
         </div>

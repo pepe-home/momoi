@@ -85,3 +85,26 @@ filesRoute.get('/:conversationId/file/*', async (c) => {
     throw new ApiError(ErrCode.WORKSPACE_FILE_NOT_FOUND)
   }
 })
+
+// GET /api/files/:conversationId/list?dir=<relPath>
+// 列出会话沙箱（工作区共享时即整个工作区目录）下的文件，供右栏「工作区产物」。
+// 沙箱根已由 forConversation 按 workspace_id 解析：同组会话看到同一份文件。
+filesRoute.get('/:conversationId/list', async (c) => {
+  const userId = (c as any).get('userId') as string
+  if (!userId) throw new ApiError(ErrCode.UNAUTHORIZED)
+
+  const convId = c.req.param('conversationId')
+  const conv = await db.select({ id: conversations.id }).from(conversations)
+    .where(and(eq(conversations.id, convId), eq(conversations.user_id, userId), sql`${conversations.deleted_at} IS NULL`))
+    .get()
+  if (!conv) throw new ApiError(ErrCode.WORKSPACE_NOT_FOUND)
+
+  const dir = c.req.query('dir') || ''
+  const workspace = await SandboxFS.forConversation(convId)
+  try {
+    const entries = await workspace.listDir(dir, true)
+    return c.json({ entries })
+  } catch {
+    throw new ApiError(ErrCode.WORKSPACE_FILE_NOT_FOUND)
+  }
+})

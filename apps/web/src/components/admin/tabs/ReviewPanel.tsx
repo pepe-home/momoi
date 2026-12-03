@@ -148,7 +148,7 @@ export function ReviewPanel() {
   const paginatedConversations = conversations.slice(startIndex, endIndex)
 
   return (
-    <div className="pt-4 space-y-6">
+    <div className="space-y-6">
       <CostBoard />
       {conversations.length === 0 ? (
         <p className="text-muted-foreground">{t('settings.statsNoConversations')}</p>

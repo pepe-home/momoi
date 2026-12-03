@@ -3,16 +3,19 @@ import { useTranslation } from 'react-i18next'
 import { errT } from '../../i18n'
 import { handleAuthOn401 } from '../../lib/api'
 import { toApiError } from '../../lib/apiError'
-import { ArrowUp, Folder, Infinity, Loader2, Paperclip, Square, X, Upload } from 'lucide-react'
+import { ArrowUp, Check, Folder, GitMerge, Infinity, Loader2, Paperclip, Plus, Square, X, Upload } from 'lucide-react'
 import { createPortal } from 'react-dom'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogDescription } from '../ui/dialog'
 import { Button } from '../ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '../ui/dropdown-menu'
 import type { ConversationStats, Workspace } from '@momoi/shared/types'
 import { formatDuration, formatTokenCount } from '../../lib/format'
-
-/** 未分组哨兵值：Radix Select 不接受空字符串 value，用保留前缀与工作区 UUID 隔离 */
-const UNGROUPED_VALUE = '__ungrouped__'
 
 interface Attachment {
   url: string
@@ -37,8 +40,6 @@ interface InputBarProps {
   /** 新会话的目标工作区（null = 未分组）；仅在草稿态（无 conversationId）可选 */
   newChatWorkspaceId?: string | null
   onNewChatWorkspaceChange?: (id: string | null) => void
-  /** 当前会话的归属工作区（会话不可移动）：已有会话时下拉禁用并显示此值 */
-  conversationWorkspaceId?: string | null
   supportAttachments?: boolean
   /** Whether infinite mode button should be shown (controlled by admin config) */
   supportInfiniteMode?: boolean
@@ -64,6 +65,10 @@ interface InputBarProps {
   conversationWorkspaceName?: string
   /** AI 生成中取消回调 */
   onCancel?: () => void
+  /** 新建工作流（群组 / 世界模拟）：+ 菜单最后一项 */
+  onNewWorkflow?: () => void
+  /** 已有保存过的配置：菜单项打对勾，提示「再点开就是改它」 */
+  workflowConfigured?: boolean
 }
 
 /** Scan backwards from cursorPos to find the last active @mention trigger */
@@ -82,7 +87,7 @@ function detectMention(text: string, cursorPos: number): { query: string; start:
   return null
 }
 
-export const InputBar = memo(function InputBar({ onSend, disabled, infiniteMode, onInfiniteModeChange, workspaces, newChatWorkspaceId, onNewChatWorkspaceChange, conversationWorkspaceId, supportAttachments, supportInfiniteMode, noAgents, agents, isWorld, conversationId, onEnsureConversation, collapsed = false, onExpand, stats, contextWindow = 128000, conversationWorkspaceName, onCancel }: InputBarProps) {
+export const InputBar = memo(function InputBar({ onSend, disabled, infiniteMode, onInfiniteModeChange, workspaces, newChatWorkspaceId, onNewChatWorkspaceChange, supportAttachments, supportInfiniteMode, noAgents, agents, isWorld, conversationId, onEnsureConversation, collapsed = false, onExpand, stats, contextWindow = 128000, conversationWorkspaceName, onCancel, onNewWorkflow, workflowConfigured }: InputBarProps) {
   const { t } = useTranslation()
   const [text, setText] = useState('')
   const [attachments, setAttachments] = useState<Attachment[]>([])
@@ -187,6 +192,9 @@ export const InputBar = memo(function InputBar({ onSend, disabled, infiniteMode,
   useEffect(() => () => {
     if (rafRef.current !== null) cancelAnimationFrame(rafRef.current)
   }, [])
+
+  /** 上下文占用百分比（0–100+）：>100 时如实显示，便于发现窗口配置过小 */
+  const contextPct = contextWindow > 0 ? Math.round((stats?.contextTokens ?? 0) / contextWindow * 100) : 0
 
   const handleRowTransitionEnd = (e: React.TransitionEvent<HTMLDivElement>) => {
     if (e.propertyName !== 'height') return
@@ -410,7 +418,7 @@ export const InputBar = memo(function InputBar({ onSend, disabled, infiniteMode,
         <div className="px-4 py-3">
             {/* Attachment chips */}
             {attachments.length > 0 && (
-              <div className="flex flex-wrap gap-1.5 mb-3">
+              <div className="flex flex-wrap gap-2 mb-3">
                 {attachments.map((att, idx) => (
                   <div key={idx} className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-muted text-xs max-w-[200px]">
                     <Paperclip className="h-3 w-3 flex-shrink-0" />
@@ -424,7 +432,7 @@ export const InputBar = memo(function InputBar({ onSend, disabled, infiniteMode,
             )}
 
             {uploadError && (
-              <div className="flex items-start gap-1.5 mb-2 px-2 py-1.5 rounded-md bg-destructive/10 text-destructive text-xs">
+              <div className="flex items-start gap-2 mb-2 px-2 py-2 rounded-md bg-destructive/10 text-destructive text-xs">
                 <span className="flex-1 break-words">{t('chat.uploadFailed', { message: uploadError })}</span>
                 <button onClick={() => setUploadError('')} className="hover:text-destructive/70 flex-shrink-0 mt-0.5">
                   <X className="h-3 w-3" />
@@ -441,63 +449,97 @@ export const InputBar = memo(function InputBar({ onSend, disabled, infiniteMode,
               placeholder={noAgents ? t('settings.agentRequired') : isWorld ? t('chat.worldChangePlaceholder') : t('chat.inputPlaceholder')}
               disabled={isInputDisabled}
               rows={3}
-              className="w-full resize-none bg-transparent text-sm focus:outline-none disabled:opacity-50 max-h-[200px] leading-relaxed py-1"
+              className="block w-full min-w-0 max-w-full resize-none overflow-x-hidden overflow-y-auto break-words bg-transparent text-sm focus:outline-none disabled:opacity-50 max-h-[200px] leading-relaxed py-1"
             />
+            {/* 底部操作条：左「+」收纳附件 / 分组 / 无限演算，右发送或停止。
+                分组与无限演算是开关项，选择后菜单保持打开，避免「点一下菜单就消失」。 */}
             <div className="flex items-center justify-between pt-2">
-              <div className="flex items-center gap-1.5">
-                {/* 工作区下拉（原深度思考按钮位）：草稿态选择新会话归属的工作区；
-                    已有会话锁定不可移动 → 禁用并展示其归属。无可选工作区时整体隐藏。 */}
-                {!collapsed && conversationId == null && (workspaces?.length ?? 0) > 0 && (
-                  <Select
-                    value={conversationId != null ? (conversationWorkspaceId ?? UNGROUPED_VALUE) : (newChatWorkspaceId ?? UNGROUPED_VALUE)}
-                    onValueChange={(v) => onNewChatWorkspaceChange?.(v === UNGROUPED_VALUE ? null : v)}
-                    disabled={conversationId != null}
-                  >
-                    <SelectTrigger
-                      className="h-8 w-auto max-w-[200px] gap-1.5 rounded-md border-none px-3 py-1.5 text-sm font-normal text-muted-foreground shadow-none transition-colors hover:bg-muted hover:text-foreground data-[state=open]:bg-muted data-[state=open]:text-foreground focus:ring-0 focus:outline-none [&>svg]:h-3.5 [&>svg]:w-3.5"
-                      title={conversationId != null ? t('sidebar.newWorkspaceHint') : t('chat.workspacePicker')}
+              <div className="flex items-center gap-2 min-w-0">
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <button
+                      type="button"
+                      disabled={isInputDisabled}
+                      className="inline-flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50 disabled:cursor-not-allowed data-[state=open]:bg-muted data-[state=open]:text-foreground"
+                      aria-label={t('chat.moreActions')}
+                      title={t('chat.moreActions')}
                     >
-                      <Folder className="h-3.5 w-3.5 flex-shrink-0" />
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value={UNGROUPED_VALUE}>{t('sidebar.ungrouped')}</SelectItem>
-                      {workspaces!.map((ws) => (
-                        <SelectItem key={ws.id} value={ws.id}>{ws.name}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                )}
-                {supportInfiniteMode !== false && (
-                <button
-                  onClick={() => onInfiniteModeChange(!infiniteMode)}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm transition-colors ${
-                    infiniteMode ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:text-foreground hover:bg-muted'
-                  }`}
-                  title={t('chat.infiniteMode')}
-                >
-                  <Infinity className="h-3.5 w-3.5" />
-                  <span>{t('chat.infiniteMode')}</span>
-                </button>
-                )}
+                      <Plus className="h-4 w-4" />
+                    </button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start" side="top" className="w-60 text-sm">
+                    {supportAttachments !== false && (
+                      <DropdownMenuItem
+                        className="gap-2 py-2 text-sm"
+                        disabled={isInputDisabled || uploading}
+                        onSelect={() => fileInputRef.current?.click()}
+                      >
+                        {uploading ? <Upload className="h-4 w-4 animate-pulse" /> : <Paperclip className="h-4 w-4" />}
+                        <span className="flex-1">{t('chat.addAttachment')}</span>
+                      </DropdownMenuItem>
+                    )}
+
+                    {/* 分组（工作区）：草稿态可选；已有会话锁定不可移动，整组隐藏 */}
+                    {!collapsed && conversationId == null && (workspaces?.length ?? 0) > 0 && (
+                      <>
+                        {supportAttachments !== false && <DropdownMenuSeparator />}
+                        <div className="px-2 py-1.5 text-xs text-muted-foreground">{t('chat.workspacePicker')}</div>
+                        <DropdownMenuItem className="gap-2 py-2 text-sm" onSelect={() => onNewChatWorkspaceChange?.(null)}>
+                          <Folder className="h-4 w-4" />
+                          <span className="flex-1 truncate">{t('sidebar.ungrouped')}</span>
+                          {newChatWorkspaceId == null && <Check className="h-3.5 w-3.5" />}
+                        </DropdownMenuItem>
+                        {workspaces!.map((ws) => (
+                          <DropdownMenuItem key={ws.id} className="gap-2 py-2 text-sm" onSelect={() => onNewChatWorkspaceChange?.(ws.id)}>
+                            <Folder className="h-4 w-4" />
+                            <span className="flex-1 truncate">{ws.name}</span>
+                            {newChatWorkspaceId === ws.id && <Check className="h-3.5 w-3.5" />}
+                          </DropdownMenuItem>
+                        ))}
+                      </>
+                    )}
+
+                    {supportInfiniteMode !== false && (
+                      <>
+                        {(supportAttachments !== false || (!collapsed && conversationId == null && (workspaces?.length ?? 0) > 0)) && (
+                          <DropdownMenuSeparator />
+                        )}
+                        <DropdownMenuItem
+                          className="gap-2 py-2 text-sm"
+                          role="menuitemcheckbox"
+                          aria-checked={infiniteMode}
+                          onSelect={(e) => {
+                            e.preventDefault()
+                            onInfiniteModeChange(!infiniteMode)
+                          }}
+                        >
+                          <Infinity className="h-4 w-4" />
+                          <span className="flex-1">{t('chat.infiniteMode')}</span>
+                          {infiniteMode && <Check className="h-3.5 w-3.5" />}
+                        </DropdownMenuItem>
+                      </>
+                    )}
+
+                    {onNewWorkflow && (
+                      <>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem className="gap-2 py-2 text-sm" onSelect={onNewWorkflow}>
+                          <GitMerge className="h-4 w-4" />
+                          <span className="flex-1">{t('workflow.menuLabel')}</span>
+                          {workflowConfigured && <Check className="h-3.5 w-3.5" />}
+                        </DropdownMenuItem>
+                      </>
+                    )}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+                <input ref={fileInputRef} type="file" multiple className="hidden" onChange={handleFileSelect} />
               </div>
               <div className="flex items-center gap-2">
-                {supportAttachments !== false && (
-                  <button
-                    onClick={() => fileInputRef.current?.click()}
-                    disabled={isInputDisabled || uploading}
-                    className="inline-flex items-center justify-center h-9 w-9 rounded-md text-sm text-muted-foreground hover:text-foreground hover:bg-muted disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-                    title={t('chat.addAttachment')}
-                  >
-                    {uploading ? <Upload className="h-4 w-4 animate-pulse" /> : <Paperclip className="h-4 w-4" />}
-                  </button>
-                )}
-                <input ref={fileInputRef} type="file" multiple className="hidden" onChange={handleFileSelect} />
                 {disabled && onCancel ? (
                   <>
                     <button
                       onClick={() => setStopDialogOpen(true)}
-                      className="inline-flex items-center justify-center p-1.5 rounded-md text-sm bg-destructive text-destructive-foreground hover:bg-destructive/90 transition-all h-9 w-9"
+                      className="inline-flex items-center justify-center p-2 rounded-md text-sm bg-destructive text-destructive-foreground hover:bg-destructive/90 transition-all h-9 w-9"
                       title={t('chat.stopGenerating')}
                     >
                       <Square className="h-4 w-4" />
@@ -529,7 +571,7 @@ export const InputBar = memo(function InputBar({ onSend, disabled, infiniteMode,
                   <button
                     onClick={handleSend}
                     disabled={cannotSend || !hasContent}
-                    className="inline-flex items-center justify-center p-1.5 rounded-md text-sm bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-40 disabled:cursor-not-allowed transition-all h-9 w-9"
+                    className="inline-flex items-center justify-center p-2 rounded-md text-sm bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-40 disabled:cursor-not-allowed transition-all h-9 w-9"
                     title={t('chat.send')}
                   >
                     {disabled ? (
@@ -556,38 +598,36 @@ export const InputBar = memo(function InputBar({ onSend, disabled, infiniteMode,
       />
       </div>
 
-      {/* 会话状态条（已有会话：输入框下方一行，不显工作区下拉） */}
+      {/* 会话状态条（已有会话：输入框下方一行，不显工作区下拉）。
+          层级：上下文占比是唯一「会逼人采取动作」的指标（越满越该开新会话），
+          因此允许它单独着色；其余三项一律 muted，避免四项同权重谁也读不出来。 */}
       {!collapsed && conversationId != null && stats && (
-        <div className="mt-1.5 text-xs text-muted-foreground text-center truncate">
-          <span className="font-medium">
+        <div className="mt-2 flex items-center justify-center gap-2 text-xs text-muted-foreground">
+          <span className="font-medium truncate">
             {conversationWorkspaceName || t('sidebar.ungrouped')}
           </span>
           {/* 本轮耗时 · tok/s（存量快照没有 durationMs → 与分隔符整簇隐藏，
               避免留下孤立竖线）。轮/步 不上状态条：步与工具气泡数重合、
               轮与「思考片段」编号口径不同反而引起疑问（见 module-chat.md〈会话状态条〉） */}
           {(stats.durationMs != null || stats.tokensPerSecond > 0) && (
-            <>
-              <span className="mx-1.5 text-border">|</span>
+            <span className="inline-flex items-center gap-2">
               {stats.durationMs != null && <span>{formatDuration(stats.durationMs)}</span>}
-              {stats.durationMs != null && stats.tokensPerSecond > 0 && <span className="mx-1.5 text-border">·</span>}
               {stats.tokensPerSecond > 0 && <span>{stats.tokensPerSecond} tok/s</span>}
-            </>
+            </span>
           )}
           {/* 累计消耗：账单口径——Σ 每次 LLM 调用的输入+输出，含每轮重发的上下文。
               存量快照（该字段上线前）没有 totalTokens → 整簇隐藏。
               状态条只列裸数字（无中文标签、无 ≈）：估算标记仍在快照数据里
               （estimated / totalEstimated），留给工具提示或详情视图。 */}
-          {stats.totalTokens != null && (
-            <>
-              <span className="mx-1.5 text-border">|</span>
-              <span>{formatTokenCount(stats.totalTokens)} tok</span>
-            </>
-          )}
-          <span className="mx-1.5 text-border">|</span>
+          {stats.totalTokens != null && <span>{formatTokenCount(stats.totalTokens)} tok</span>}
           {/* 上下文占用（分母 = 管理端配置的窗口大小，与 Pi 循环同源）。
-              绝对值让位给累计消耗，这里只留百分比——它才是驱动动作的那个数。 */}
-          <span>
-            {contextWindow > 0 ? Math.round((stats.contextTokens / contextWindow) * 100) : 0}%
+              绝对值让位给累计消耗，这里只留百分比——它才是驱动动作的那个数。
+              唯一带 tooltip 的指标：裸百分比的语义要一句解释才成立。 */}
+          <span
+            className={contextPct >= 80 ? 'font-medium text-amber-600 dark:text-amber-400' : 'font-medium text-foreground/70'}
+            title={t('chat.contextUsage', { percent: contextPct })}
+          >
+            {contextPct}%
           </span>
         </div>
       )}
@@ -603,7 +643,7 @@ export const InputBar = memo(function InputBar({ onSend, disabled, infiniteMode,
             <button
               key={agent.id}
               onMouseDown={(e) => { e.preventDefault(); selectMention(agent) }}
-              className={`flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-sm transition-colors ${
+              className={`flex w-full items-center gap-2 rounded-sm px-2 py-2 text-sm transition-colors ${
                 mentionIndex === idx + 1 ? 'bg-accent text-accent-foreground' : 'hover:bg-accent/60'
               }`}
             >

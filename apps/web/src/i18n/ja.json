@@ -3,7 +3,6 @@
     "name": "Momoi"
   },
   "error": {
-    "title": "予期しないエラーが発生しました",
     "description": "画面の描画中にエラーが発生しました。ページを再読み込みすると復旧する場合があります。",
     "reload": "再読み込み"
   },
@@ -181,13 +180,18 @@
     "save": "保存",
     "saving": "保存中...",
     "cancel": "キャンセル",
+    "ok": "OK",
     "confirm": "確認",
     "remove": "削除",
     "notAvailable": "—",
+    "retry": "再試行",
     "altAgentAvatar": "エージェントアバター",
-    "close": "閉じる"
+    "close": "閉じる",
+    "noChapters": "見出しがありません"
   },
   "chat": {
+    "moreActions": "その他",
+    "contextUsage": "コンテキスト使用率 {{percent}}%（80% 超で新しい会話を推奨）",
     "addAgent": "追加",
     "addAttachment": "添付ファイルを追加",
     "askUser": {
@@ -271,12 +275,12 @@
     "worldChangePlaceholder": "世界の変動を記述……"
   },
   "sidebar": {
+    "toggle": "サイドバーを開閉",
     "newChat": "新しい会話",
-    "newGroupChat": "新規ワークフロー",
-    "noConversations": "会話はまだありません",
+    "newWorkspace": "新しいワークスペース",
     "workspace": "ワークスペース",
-    "ungrouped": "未分類",
-    "noWorkspaces": "ワークスペースはまだありません",
+    "targetAgent": "会話相手",
+    "ungrouped": "チャット",
     "searchConversations": "会話を検索",
     "searchPlaceholder": "タイトルとメッセージ内容を検索",
     "searchNoResults": "一致する会話がありません",
@@ -312,8 +316,6 @@
     "themeDark": "ダーク",
     "docs": "ドキュメント",
     "memory": "記憶",
-    "pushNotifications": "通知を購読",
-    "pushDeniedHint": "通知が拒否されました。ブラウザ設定から許可してください。",
     "on": "オン",
     "off": "オフ",
     "adminSettings": "管理",
@@ -345,7 +347,35 @@
     "toastCleared": "{{count}}件の記憶を削除しました",
     "pageInfo": "{{total}}ページ中{{page}}ページ目"
   },
+  "about": {
+    "title": "このアプリについて",
+    "description": "{{name}} のブランド・バージョン・ソース",
+    "name": "名前",
+    "version": "バージョン",
+    "source": "ソース"
+  },
+  "artifacts": {
+    "title": "ワークスペースの成果物",
+    "count": "{{count}} 件のファイル",
+    "show": "成果物を表示",
+    "hide": "成果物を隠す",
+    "emptyTitle": "成果物はまだありません",
+    "emptyHint": "AI が生成した文書・画像・コードがここに表示されます",
+    "noFiles": "ファイルなし",
+    "loadFailed": "成果物の読み込みに失敗しました"
+  },
   "settings": {
+    "sectionQuestions": "おすすめの質問",
+    "showApiKey": "API キーを表示",
+    "hideApiKey": "API キーを隠す",
+    "sectionBrand": "ブランドと背景",
+    "sectionFaviconAlt": "現在のアイコン",
+    "sectionBackgroundPreview": "現在の背景",
+    "sectionModel": "上流モデル",
+    "sectionFeatures": "機能スイッチ",
+    "sectionFeaturesHint": "すべてのユーザーに適用され、変更は即座に保存されます。",
+    "sectionLimits": "レート制限とクォータ",
+    "loadFailed": "設定の読み込みに失敗しました",
     "title": "管理",
     "tabExperience": "体験",
     "appName": "アプリ名",
@@ -756,12 +786,13 @@
       "docViewerTitle": "世界観設定",
       "voiceLabel": "自動音声",
       "searchHint": "会話を検索…",
-      "pushNudge": "AIが待ってるよ、戻ってきて",
-      "greetingText": "おかえりなさい～"
+      "pushNudge": "AIが待ってるよ、戻ってきて"
     }
   },
   "workflow": {
-    "title": "新規ワークフロー",
+    "menuLabel": "ワークフロー",
+    "configTitle": "ワークフロー設定",
+    "modeAndAgents": "{{mode}} · {{count}} エージェント",
     "modeGroup": "グループ会話",
     "modeWorld": "世界シミュレーション",
     "selectAgents": "エージェントを選択",
@@ -769,10 +800,7 @@
     "worldHint": "世界シミュレーションにはエージェントが 1 人以上必要です",
     "worldLaws": "世界法則",
     "worldLawsHint": "法則はいつでも変更できます：毎ターン システムプロンプトに注入されます。",
-    "createWorld": "世界を創生",
-    "creating": "創生中……",
-    "failed": "作成に失敗しました。再試行してください",
-    "worldTitle": "世界シミュレーション準備完了",
+    "failed": "保存に失敗しました。もう一度お試しください",
     "lawsPlaceholder": "この世界のすべての存在（エージェントを含む）が守るべき規則",
     "save": "保存",
     "saving": "保存中……",

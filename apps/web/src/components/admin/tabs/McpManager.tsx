@@ -90,7 +90,7 @@ export const McpManager = forwardRef<McpManagerHandle>(function McpManager(_prop
   useImperativeHandle(ref, () => ({ triggerAdd: openAdd }))
 
   return (
-    <div className="space-y-4 pt-4">
+    <div className="space-y-4">
       {loading ? (
         <Loading className="py-8" />
       ) : servers.length === 0 ? (

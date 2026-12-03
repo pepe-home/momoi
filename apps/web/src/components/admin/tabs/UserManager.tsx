@@ -245,7 +245,7 @@ export const UserManager = forwardRef<UserManagerHandle>(function UserManager(_p
   const totalPages = Math.ceil(total / PAGE_SIZE)
 
   return (
-    <div className="space-y-4 pt-4">
+    <div className="space-y-4">
       {/* Direct registration toggle */}
       <div className="flex items-center gap-3">
         <label className="text-sm font-medium">{t('settings.directRegistrationLabel')}</label>

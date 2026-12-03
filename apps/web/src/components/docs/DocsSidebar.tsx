@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next'
-import { ArrowLeft, FileText } from 'lucide-react'
+import { FileText } from 'lucide-react'
 import { ScrollArea } from '../ui/scroll-area'
 import { MarqueeText } from '../ui/MarqueeText'
 
@@ -13,7 +13,6 @@ interface DocsSidebarProps {
   docs: DocEntry[]
   activeDoc: string | null
   onSelect: (path: string) => void
-  onBack: () => void
 }
 
 /** Group docs: root files (group '') → one group, each subfolder → its own group. */
@@ -35,23 +34,12 @@ function groupDocs(docs: DocEntry[]): { label: string; items: DocEntry[] }[] {
   return groups
 }
 
-export function DocsSidebar({ docs, activeDoc, onSelect, onBack }: DocsSidebarProps) {
+export function DocsSidebar({ docs, activeDoc, onSelect }: DocsSidebarProps) {
   const { t } = useTranslation()
   const groups = groupDocs(docs)
 
   return (
     <div className="flex flex-col h-full w-72 bg-card border-r">
-      {/* Header */}
-      <div className="flex items-center gap-2 px-4 border-b shrink-0" style={{ height: '60px' }}>
-        <button
-          onClick={onBack}
-          className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground transition-colors shrink-0"
-        >
-          <ArrowLeft className="h-4 w-4" />
-        </button>
-        <h2 className="text-sm font-semibold truncate">{t('docs.title')}</h2>
-      </div>
-
       {/* Doc tree */}
       <ScrollArea className="flex-1 sidebar-scroll-area">
         <div className="p-2 space-y-3 w-full">

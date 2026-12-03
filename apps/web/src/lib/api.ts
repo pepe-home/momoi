@@ -274,6 +274,9 @@ export const api = {
 
   // Workspaces（会话分组工作区：创建时锁定到会话，之后不可移动）
   listWorkspaces: () => request<{ workspaces: import('@momoi/shared/types').Workspace[] }>('/api/workspaces'),
+  listWorkspaceConversations: (id: string) => request<{ conversations: import('@momoi/shared/types').WorkspaceConversationBrief[] }>(`/api/workspaces/${id}/conversations`),
+  /** 列出会话沙箱（工作区共享时为整个工作区目录）下的全部文件 */
+  listWorkspaceFiles: (conversationId: string, dir = '') => request<{ entries: import('@momoi/shared/types').WorkspaceEntry[] }>(`/api/files/${conversationId}/list?dir=${encodeURIComponent(dir)}`),
   createWorkspace: (name: string) => request<{ workspace: import('@momoi/shared/types').Workspace }>('/api/workspaces', { method: 'POST', body: JSON.stringify({ name }) }),
   renameWorkspace: (id: string, name: string) => request<{ workspace: import('@momoi/shared/types').Workspace }>(`/api/workspaces/${id}`, { method: 'PATCH', body: JSON.stringify({ name }) }),
   deleteWorkspace: (id: string) => request<{ success: boolean }>(`/api/workspaces/${id}`, { method: 'DELETE' }),

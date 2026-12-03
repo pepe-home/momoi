@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '../ui/dialog'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../ui/dialog'
+import { Button } from '../ui/button'
 import { WechatBindPanel } from './WechatBindPanel'
 import { QqBindPanel } from './QqBindPanel'
 
@@ -74,6 +75,13 @@ export function ImBindDialog({ open, onOpenChange, convId, agentId }: ImBindDial
         {channel === 'qq' && (
           <QqBindPanel key="qq" convId={convId} agentId={agentId} onBack={() => setChannel('select')} onComplete={handleClose} />
         )}
+
+        {/* 唯一的取消入口：遮罩点击与 Esc 都不再关闭对话框 */}
+        <DialogFooter>
+          <Button variant="outline" onClick={handleClose}>
+            {t('common.cancel')}
+          </Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   )

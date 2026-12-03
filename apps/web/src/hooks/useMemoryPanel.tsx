@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useMemo, lazy, Suspense } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Loading } from '@/components/ui/spinner'
-import { Button } from '@/components/ui/button'
-import { PanelLeft } from 'lucide-react'
+import { TabbedDialog } from '@/components/shell/TabbedDialog'
 import { api } from '@/lib/api'
 import type { UserAgentMemory } from '@momoi/shared/types'
 
@@ -11,27 +11,23 @@ const MemoryManager = lazy(() => import('@/components/memory/MemoryManager').the
 
 interface UseMemoryPanelOptions {
   agents: Array<{ id: string; name: string; avatar: string; voice_enabled?: boolean }>
-  sidebarOpen: boolean
-  setSidebarOpen: (open: boolean) => void
 }
 
-export function useMemoryPanel({ agents, sidebarOpen, setSidebarOpen }: UseMemoryPanelOptions) {
-  const [memoryViewOpen, setMemoryViewOpen] = useState(false)
+export function useMemoryPanel({ agents }: UseMemoryPanelOptions) {
+  const { t } = useTranslation()
+  const [open, setOpen] = useState(false)
   const [memoryEntries, setMemoryEntries] = useState<UserAgentMemory[]>([])
   const [memoryAgentId, setMemoryAgentId] = useState<string | null>(null)
   const [memoriesLoading, setMemoriesLoading] = useState(false)
 
-  // Route guard: #/memories/{agentId}
+  // Route guard: #/memories/{agentId} — 仅在 hash 指向记忆路由时介入。
   useEffect(() => {
     const syncMemoryRoute = () => {
       const match = window.location.hash.match(/^#\/memories(?:\/([^/]+))?$/)
-      if (match) {
-        api.listMemories().then((r) => setMemoryEntries(r.memories)).catch(() => {})
-        if (match[1]) setMemoryAgentId(decodeURIComponent(match[1]))
-        setMemoryViewOpen(true)
-      } else {
-        setMemoryViewOpen(false)
-      }
+      if (!match) return
+      api.listMemories().then((r) => setMemoryEntries(r.memories)).catch(() => {})
+      if (match[1]) setMemoryAgentId(decodeURIComponent(match[1]))
+      setOpen(true)
     }
     syncMemoryRoute()
     window.addEventListener('hashchange', syncMemoryRoute)
@@ -46,7 +42,7 @@ export function useMemoryPanel({ agents, sidebarOpen, setSidebarOpen }: UseMemor
       .finally(() => setMemoriesLoading(false))
   }, [])
 
-  const open = useCallback(() => {
+  const openDialog = useCallback(() => {
     api.listMemories().then((r) => {
       setMemoryEntries(r.memories)
       const stillValid = (id: string | null): string | null =>
@@ -55,23 +51,21 @@ export function useMemoryPanel({ agents, sidebarOpen, setSidebarOpen }: UseMemor
         stillValid(prev) ?? stillValid(r.memories[0]?.agent_id ?? null) ?? agents[0]?.id ?? null
       )
     }).catch(() => {})
-    history.pushState(null, '', '#/memories')
-    setTimeout(() => { setMemoryViewOpen(true) }, 100)
+    window.history.pushState(null, '', '#/memories')
+    setOpen(true)
   }, [agents])
 
   const close = useCallback(() => {
-    setMemoryViewOpen(false)
+    setOpen(false)
     if (window.location.hash.startsWith('#/memories')) {
-      history.replaceState(null, '', window.location.pathname + window.location.search)
+      window.history.replaceState(null, '', window.location.pathname + window.location.search)
     }
   }, [])
 
   const handleSelectAgent = useCallback((agentId: string) => {
     setMemoryAgentId(agentId)
-    history.replaceState(null, '', `#/memories/${encodeURIComponent(agentId)}`)
-    // 移动端：选中即收起侧栏
-    if (window.innerWidth < 768) setSidebarOpen(false)
-  }, [setSidebarOpen])
+    window.history.replaceState(null, '', `#/memories/${encodeURIComponent(agentId)}`)
+  }, [])
 
   const activeMemoryAgent = useMemo(() =>
     memoryAgentId && (agents.some((a) => a.id === memoryAgentId) || memoryEntries.some((m) => m.agent_id === memoryAgentId))
@@ -80,45 +74,35 @@ export function useMemoryPanel({ agents, sidebarOpen, setSidebarOpen }: UseMemor
     [memoryAgentId, agents, memoryEntries]
   )
 
-  const sidebarNode = (
-    <Suspense fallback={<Loading className="flex-1 h-full" size="lg" />}>
-      <MemorySidebar
-        agents={agents}
-        memories={memoryEntries}
-        activeAgentId={activeMemoryAgent}
-        onSelect={handleSelectAgent}
-        onBack={close}
-      />
-    </Suspense>
-  )
-
-  const mainNode = (
-    <Suspense fallback={<Loading className="flex-1 h-full" size="lg" />}>
-      <div className="flex-1 flex flex-col min-w-0">
-        <div className="flex items-center justify-between px-3 border-b shrink-0" style={{ height: '60px' }}>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="h-8 w-8 hover:bg-accent/50"
-            onClick={() => setSidebarOpen(!sidebarOpen)}
-          >
-            <PanelLeft className="h-4 w-4" />
-          </Button>
-        </div>
-        <div className="flex-1 overflow-y-auto min-h-0">
-          <div className="max-w-3xl mx-auto px-6 pb-8">
-            <MemoryManager
-              agentId={activeMemoryAgent}
-              agent={activeMemoryAgent ? agents.find((a) => a.id === activeMemoryAgent) ?? null : null}
-              memories={memoryEntries}
-              loading={memoriesLoading}
-              onChanged={refreshMemories}
-            />
+  const dialog = (
+    <Suspense fallback={
+      <TabbedDialog open title={t('memory.title')} description={t('memory.title')} onClose={close}>
+        <Loading className="h-full" size="lg" />
+      </TabbedDialog>
+    }>
+      <TabbedDialog open={open} title={t('memory.title')} description={t('memory.title')} onClose={close}>
+        <div className="flex h-full min-h-0">
+          <MemorySidebar
+            agents={agents}
+            memories={memoryEntries}
+            activeAgentId={activeMemoryAgent}
+            onSelect={handleSelectAgent}
+          />
+          <div className="flex-1 overflow-y-auto min-h-0">
+            <div className="max-w-3xl mx-auto px-6 py-6">
+              <MemoryManager
+                agentId={activeMemoryAgent}
+                agent={activeMemoryAgent ? agents.find((a) => a.id === activeMemoryAgent) ?? null : null}
+                memories={memoryEntries}
+                loading={memoriesLoading}
+                onChanged={refreshMemories}
+              />
+            </div>
           </div>
         </div>
-      </div>
+      </TabbedDialog>
     </Suspense>
   )
 
-  return { sidebarNode, mainNode, viewOpen: memoryViewOpen, open, close }
+  return { dialog, open: openDialog, panelOpen: open, close }
 }

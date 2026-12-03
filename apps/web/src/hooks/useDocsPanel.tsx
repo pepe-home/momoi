@@ -2,7 +2,8 @@ import { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Loading } from '@/components/ui/spinner'
 import { Button } from '@/components/ui/button'
-import { PanelLeft, List } from 'lucide-react'
+import { TabbedDialog } from '@/components/shell/TabbedDialog'
+import { List } from 'lucide-react'
 import { api } from '@/lib/api'
 import type { DocEntry } from '@/components/docs/DocsSidebar'
 import type { TocItem } from '@/components/docs/DocsViewer'
@@ -11,14 +12,9 @@ import type { TocItem } from '@/components/docs/DocsViewer'
 const DocsSidebar = lazy(() => import('@/components/docs/DocsSidebar').then(m => ({ default: m.DocsSidebar })))
 const DocsViewer = lazy(() => import('@/components/docs/DocsViewer').then(m => ({ default: m.DocsViewer })))
 
-interface UseDocsPanelOptions {
-  sidebarOpen: boolean
-  setSidebarOpen: (open: boolean) => void
-}
-
-export function useDocsPanel({ sidebarOpen, setSidebarOpen }: UseDocsPanelOptions) {
+export function useDocsPanel() {
   const { t } = useTranslation()
-  const [docsViewOpen, setDocsViewOpen] = useState(false)
+  const [open, setOpen] = useState(false)
   const [docsEntries, setDocsEntries] = useState<DocEntry[]>([])
   const [activeDoc, setActiveDoc] = useState<string | null>(null)
   const [docToc, setDocToc] = useState<TocItem[]>([])
@@ -42,102 +38,77 @@ export function useDocsPanel({ sidebarOpen, setSidebarOpen }: UseDocsPanelOption
     }
   }, [tocOpen])
 
-  // Route guard: #/docs/{path}
+  // Route guard: #/docs/{path} — 仅在 hash 指向文档路由时介入，
+  // 其他面板的 hash（设置 / 记忆）不应改变本对话框的状态。
   useEffect(() => {
-    const leaveDocsRoute = () => {
-      setDocsViewOpen(false)
-      if (window.location.hash.startsWith('#/docs')) {
-        history.replaceState(null, '', window.location.pathname + window.location.search)
-      }
-    }
-    const ensureDocsLoaded = () => {
-      if (docsEntries.length === 0) {
-        api.get<DocEntry[]>('/api/docs').then((r) => {
-          setDocsEntries(r)
-        }).catch(() => {})
-      }
-    }
     const syncDocsRoute = () => {
       const match = window.location.hash.match(/^#\/docs(?:\/(.+))?$/)
-      if (match) {
-        const docPath = match[1] ? decodeURIComponent(match[1]) : null
-        ensureDocsLoaded()
-        setDocsViewOpen(true)
-        setActiveDoc((prev) => docPath || (docsEntries[0]?.path ?? null))
-      } else {
-        setDocsViewOpen(false)
-      }
+      if (!match) return
+      const docPath = match[1] ? decodeURIComponent(match[1]) : null
+      setOpen(true)
+      setDocsEntries((prev) => {
+        if (prev.length === 0) {
+          api.get<DocEntry[]>('/api/docs').then((r) => {
+            setDocsEntries(r)
+            setActiveDoc((cur) => docPath || cur || (r[0]?.path ?? null))
+          }).catch(() => {})
+        }
+        return prev
+      })
+      if (docPath) setActiveDoc(docPath)
     }
     syncDocsRoute()
     window.addEventListener('hashchange', syncDocsRoute)
     return () => window.removeEventListener('hashchange', syncDocsRoute)
-  }, [docsEntries])
+  }, [])
 
-  const open = useCallback(() => {
+  const openDialog = useCallback(() => {
     if (docsEntries.length === 0) {
       api.get<DocEntry[]>('/api/docs').then((r) => {
         setDocsEntries(r)
-        const firstDoc = r[0]?.path ?? null
-        setActiveDoc(firstDoc)
-        history.pushState(null, '', firstDoc ? `#/docs/${encodeURIComponent(firstDoc)}` : '#/docs')
+        setActiveDoc((cur) => cur ?? r[0]?.path ?? null)
       }).catch(() => {})
-    } else {
-      history.pushState(null, '', activeDoc ? `#/docs/${encodeURIComponent(activeDoc)}` : '#/docs')
     }
-    setTimeout(() => {
-      setDocsViewOpen(true)
-    }, 100)
+    window.history.pushState(null, '', activeDoc ? `#/docs/${encodeURIComponent(activeDoc)}` : '#/docs')
+    setOpen(true)
   }, [docsEntries.length, activeDoc])
 
   const close = useCallback(() => {
-    setDocsViewOpen(false)
+    setOpen(false)
     if (window.location.hash.startsWith('#/docs')) {
-      history.replaceState(null, '', window.location.pathname + window.location.search)
+      window.history.replaceState(null, '', window.location.pathname + window.location.search)
     }
   }, [])
 
   const handleSelectDoc = useCallback((path: string) => {
     setActiveDoc(path)
-    history.pushState(null, '', `#/docs/${encodeURIComponent(path)}`)
-    // 移动端：选中即收起侧栏（与桌面端宽度切换同一状态）
-    if (window.innerWidth < 768) setSidebarOpen(false)
-  }, [setSidebarOpen])
+    window.history.replaceState(null, '', `#/docs/${encodeURIComponent(path)}`)
+  }, [])
 
-  const sidebarNode = (
-    <Suspense fallback={<Loading className="flex-1 h-full" size="lg" />}>
-      <DocsSidebar
-        docs={docsEntries}
-        activeDoc={activeDoc}
-        onSelect={handleSelectDoc}
-        onBack={close}
-      />
-    </Suspense>
-  )
-
-  const mainNode = (
-    <Suspense fallback={<Loading className="flex-1 h-full" size="lg" />}>
-      <div className="flex-1 flex flex-col min-w-0">
-        <div className="flex items-center justify-between px-3 border-b shrink-0" style={{ height: '60px' }}>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="h-8 w-8 hover:bg-accent/50"
-            onClick={() => setSidebarOpen(!sidebarOpen)}
-          >
-            <PanelLeft className="h-4 w-4" />
-          </Button>
+  const dialog = (
+    <Suspense fallback={
+      <TabbedDialog open title={t('docs.title')} description={t('docs.title')} onClose={close}>
+        <Loading className="h-full" size="lg" />
+      </TabbedDialog>
+    }>
+      <TabbedDialog
+        open={open}
+        title={t('docs.title')}
+        description={t('docs.title')}
+        onClose={close}
+        actions={
           <div className="relative" ref={tocWrapRef}>
             <Button
               variant="ghost"
               size="icon"
-              className="h-8 w-8 hover:bg-accent/50"
+              className="h-8 w-8 text-muted-foreground hover:text-foreground"
               onClick={() => setTocOpen(v => !v)}
-              title="目录"
+              title={t('docs.toc')}
             >
               <List className="h-4 w-4" />
             </Button>
             {tocOpen && (
-              <div className="absolute right-0 top-full mt-2 w-64 rounded-md border bg-popover p-1 shadow-md z-50">
+              <div className="absolute right-0 top-full mt-1 w-64 rounded-md border bg-popover p-1 shadow-md z-50">
                 <div className="max-h-[60vh] overflow-y-auto">
                   {docToc.length === 0 ? (
                     <p className="px-2 py-3 text-sm text-muted-foreground text-center">{t('common.noChapters')}</p>
@@ -160,11 +131,21 @@ export function useDocsPanel({ sidebarOpen, setSidebarOpen }: UseDocsPanelOption
               </div>
             )}
           </div>
+        }
+      >
+        <div className="flex h-full min-h-0">
+          <DocsSidebar
+            docs={docsEntries}
+            activeDoc={activeDoc}
+            onSelect={handleSelectDoc}
+          />
+          <div className="flex flex-1 flex-col min-w-0 min-h-0">
+            <DocsViewer docPath={activeDoc} onTocChange={setDocToc} />
+          </div>
         </div>
-        <DocsViewer docPath={activeDoc} onTocChange={setDocToc} />
-      </div>
+      </TabbedDialog>
     </Suspense>
   )
 
-  return { sidebarNode, mainNode, viewOpen: docsViewOpen, open, close }
+  return { dialog, open: openDialog, panelOpen: open, close }
 }

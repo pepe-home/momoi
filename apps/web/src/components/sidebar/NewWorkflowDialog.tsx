@@ -4,11 +4,14 @@
 //     世界不需要描述：Agent 的人设本身就是身份，法则就是约束，
 //     额外描述反而稀释法则。
 //
+// 对话框产出的是「配置」，由调用方保存为草稿；会话在第一条消息发出时才建立。
+// 再次打开时回填上次保存的配置，便于继续修改。
+//
 // 选择跨模式共享：选完 3 个 Agent 再切模式仍保留，只是阈值变了。
 // 提交失败保持对话框打开并保留已输入的内容 —— 因一次瞬时 500 丢掉
 // 用户刚写的内容是不可接受的。
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { WorldStateDef } from '@momoi/shared/types'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../ui/dialog'
@@ -30,11 +33,21 @@ export interface WorldDraft {
   states: WorldStateDef[]
 }
 
+/** 对话框保存出的完整配置（草稿态持有一份，供回填与「已配置」标记） */
+export interface WorkflowConfig {
+  mode: WorkflowMode
+  agentIds: string[]
+  laws: string
+  states: WorldStateDef[]
+}
+
 interface NewWorkflowDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   agents: AgentBrief[]
   agentsLoading: boolean
+  /** 已保存的配置：再次打开时回填 */
+  initial?: WorkflowConfig | null
   onConfirmGroup: (agentIds: string[]) => Promise<void>
   onConfirmWorld: (agentIds: string[], draft: WorldDraft) => Promise<void>
 }
@@ -44,6 +57,7 @@ export function NewWorkflowDialog({
   onOpenChange,
   agents,
   agentsLoading,
+  initial,
   onConfirmGroup,
   onConfirmWorld,
 }: NewWorkflowDialogProps) {
@@ -54,6 +68,17 @@ export function NewWorkflowDialog({
   const [states, setStates] = useState<WorldStateDef[]>([])
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
+
+  // 每次打开回填已保存的配置（打开瞬间的快照，不随 initial 变更重填）
+  useEffect(() => {
+    if (!open) return
+    setMode(initial?.mode ?? 'group')
+    setSelected(initial?.agentIds ?? [])
+    setLaws(initial?.laws ?? '')
+    setStates(initial?.states ?? [])
+    setError('')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open])
 
   const reset = () => {
     setMode('group')
@@ -104,7 +129,14 @@ export function NewWorkflowDialog({
     <Dialog open={open} onOpenChange={close}>
       <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle>{t('workflow.title')}</DialogTitle>
+          <DialogTitle>{t('workflow.configTitle')}</DialogTitle>
+          {/* 配置的身份一眼可见：模式 + 已选 Agent 数 */}
+          <p className="text-xs text-muted-foreground tabular-nums">
+            {t('workflow.modeAndAgents', {
+              mode: t(mode === 'group' ? 'workflow.modeGroup' : 'workflow.modeWorld'),
+              count: selected.length,
+            })}
+          </p>
         </DialogHeader>
 
         {/* 模式选择 */}
@@ -165,10 +197,9 @@ export function NewWorkflowDialog({
           <Button variant="outline" className="flex-1" onClick={() => close(false)} disabled={submitting}>
             {t('common.cancel')}
           </Button>
+          {/* 底部按钮是「保存」：对话框只产出配置，会话在用户发出第一条消息时才建立 */}
           <Button className="flex-1" disabled={!canSubmit} onClick={submit}>
-            {submitting
-              ? t(mode === 'world' ? 'workflow.creating' : 'common.loading')
-              : t(mode === 'group' ? 'common.confirm' : 'workflow.createWorld')}
+            {submitting ? t('common.saving') : t('common.save')}
           </Button>
         </DialogFooter>
       </DialogContent>

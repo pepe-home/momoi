@@ -82,12 +82,12 @@ export function AttachmentCard({ attachment }: AttachmentCardProps) {
         </div>
         <div className="flex-1 min-w-0">
           <div className="text-xs font-medium truncate">{attachment.name}</div>
-          <div className="text-[10px] text-muted-foreground">{formatSize(attachment.size)}</div>
+          <div className="text-xs text-muted-foreground">{formatSize(attachment.size)}</div>
         </div>
         <Download className="h-3.5 w-3.5 flex-shrink-0 text-muted-foreground group-hover/card:text-foreground transition-colors" />
       </button>
       {error && (
-        <div className="mt-1 px-2 py-1 rounded bg-destructive/10 text-destructive text-[10px] break-words">
+        <div className="mt-1 px-2 py-1 rounded bg-destructive/10 text-destructive text-xs break-words">
           {t('chat.downloadFailed', { message: error })}
         </div>
       )}
@@ -103,7 +103,7 @@ export function AttachmentList({ attachments }: AttachmentListProps) {
   if (!attachments || attachments.length === 0) return null
 
   return (
-    <div className="flex flex-wrap gap-1.5 mb-2">
+    <div className="flex flex-wrap gap-2 mb-2">
       {attachments.map((att, idx) => (
         <AttachmentCard key={idx} attachment={att} />
       ))}
