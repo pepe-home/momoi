@@ -22,7 +22,7 @@ import { tmpdir } from 'node:os'
 import { rmSync, existsSync, statSync } from 'node:fs'
 import { eq, and, sql, count, desc } from 'drizzle-orm'
 import { initSqlite } from '../src/db/sqlite.js'
-import { conversations, messages, users, pushSubscriptions } from '../src/db/schema.sqlite.js'
+import { conversations, messages, users } from '../src/db/schema.sqlite.js'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const childFixture = join(here, 'fixtures', 'kill9-child.mjs')
@@ -183,12 +183,6 @@ describe('node:sqlite driver 迁移 — 持久性与行为对齐', () => {
     await db.insert(users).values({ username: 'alice', pin_hash: '', first_login_at: t, last_login_at: t, banned: false }).onConflictDoNothing().run()
     const userCount = await db.select({ value: count() }).from(users).get()
     expect(userCount?.value).toBe(1)
-
-    // onConflictDoUpdate（依赖 pushSubscriptions 的 uniqueIndex 数组回调）
-    await db.insert(pushSubscriptions).values({ user_id: 'alice', device_id: 'd1', endpoint: 'e1', p256dh: 'p', auth: 'a', created_at: t }).onConflictDoUpdate({ target: [pushSubscriptions.user_id, pushSubscriptions.device_id], set: { endpoint: 'e2' } }).run()
-    await db.insert(pushSubscriptions).values({ user_id: 'alice', device_id: 'd1', endpoint: 'e3', p256dh: 'p', auth: 'a', created_at: t }).onConflictDoUpdate({ target: [pushSubscriptions.user_id, pushSubscriptions.device_id], set: { endpoint: 'e3' } }).run()
-    const sub = await db.select({ endpoint: pushSubscriptions.endpoint }).from(pushSubscriptions).where(eq(pushSubscriptions.device_id, 'd1')).get()
-    expect(sub?.endpoint, '冲突后应更新为 e3').toBe('e3')
 
     // sql`` 原生片段（软删过滤，momoi 39 处）
     await db.update(conversations).set({ deleted_at: t }).where(eq(conversations.id, 'c1')).run()

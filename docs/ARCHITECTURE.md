@@ -424,7 +424,7 @@ prompts/
 每个片段的贡献记录在 AssembledPart[]（id / layer / priority / source / content），供逐段溯源。
 
 内置配方：chat.system（主对话）、neutral.followup / neutral.suggestions / neutral.orchestration
-        （中立 Agent）、notification.greeting / notification.push（主动通知）、persona.fallback、
+        （中立 Agent）、notification.greeting（主动通知）、persona.fallback、
         retry.message、tool.description（工具描述目录，按工具名单独渲染）
 
 运行时入口（管理员鉴权）：GET /api/admin/prompts（目录）· GET /api/admin/prompts/fragment（单片段）

@@ -20,7 +20,6 @@ import {
   ORCHESTRATION_TARGETS,
   WORLD_STATE_TARGETS,
 } from './fragments/neutral.js'
-import { notificationFragments, GREETING_TARGET, PUSH_TARGET } from './fragments/notification.js'
 import { retryFragments } from './fragments/retry.js'
 import { TOOL_DESCRIPTION_TARGET } from './fragments/tools.js'
 
@@ -66,14 +65,6 @@ promptEngine
     separator: '\n',
     description: '世界状态结算 · 本轮记录 + 当前状态 + 输出锚点',
   })
-  .defineTarget(GREETING_TARGET, {
-    layers: ['body'],
-    description: '访问问候：Agent 主动打招呼的生成指令',
-  })
-  .defineTarget(PUSH_TARGET, {
-    layers: ['body'],
-    description: '离线推送：Agent 催回消息的生成指令',
-  })
   .defineTarget('persona.fallback', {
     layers: ['body'],
     description: '默认人设兜底（Agent 未配置 system_prompt 时使用）',
@@ -93,7 +84,6 @@ promptEngine.registerAll([
   ...coreFragments,
   ...chatFragments,
   ...neutralFragments,
-  ...notificationFragments,
   ...retryFragments,
 ])
 

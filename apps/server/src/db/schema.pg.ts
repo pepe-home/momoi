@@ -1,4 +1,4 @@
-import { pgTable, text, integer, boolean, serial, primaryKey, index, uniqueIndex } from 'drizzle-orm/pg-core'
+import { pgTable, text, integer, boolean, serial, primaryKey, index } from 'drizzle-orm/pg-core'
 
 export const conversations = pgTable('conversations', {
   id: text('id').primaryKey(),
@@ -127,21 +127,6 @@ export const qqGroupConversations = pgTable('qq_group_conversations', {
   created_at: integer('created_at').notNull(),
 }, (table) => [
   primaryKey({ columns: [table.app_id, table.group_openid] }),
-])
-
-export const pushSubscriptions = pgTable('push_subscriptions', {
-  id: serial('id').primaryKey(),
-  user_id: text('user_id').notNull(),
-  device_id: text('device_id').notNull(),
-  endpoint: text('endpoint').notNull(),
-  p256dh: text('p256dh').notNull(),
-  auth: text('auth').notNull(),
-  created_at: integer('created_at').notNull(),
-}, (t) => [
-  // 与 sqlite DDL 的 UNIQUE(user_id, device_id) 对齐；
-  // 既有 PG 部署需手动补：ALTER TABLE push_subscriptions
-  // ADD CONSTRAINT uq_push_user_device UNIQUE (user_id, device_id)
-  uniqueIndex('uq_push_user_device').on(t.user_id, t.device_id),
 ])
 
 // 世界模拟侧表：与 conversations 1:1。法则与状态（定义 + 当前值）可随时修改。

@@ -279,7 +279,7 @@ api.getAppName().then((r) => {
 | `agents` | `id`、`role`、`name`、`model`、`system_prompt`、`avatar` | **不含** voice 三字段与 `created_at` |
 | `users` | `direct_registration_open`、`oidc_registration_open`、`oidc_providers` | 含 `client_secret` 明文 |
 
-**仍不导出**：JWT 密钥、VAPID、TTS（`tts_*`）等不与网关页对应的运行时配置（bundle 由 `buildExportBundle` 手工挑白名单字段构建，绝不整体序列化 `AppConfig`）。
+**仍不导出**：JWT 密钥、TTS（`tts_*`）等不与网关页对应的运行时配置（bundle 由 `buildExportBundle` 手工挑白名单字段构建，绝不整体序列化 `AppConfig`）。
 
 **导出的是「生效值」**（`map.get(key) || env.*`）：`api_key`/`api_endpoint` 可能来自 `.env` 而从未被管理员在界面上输入过——导出文件会把这份 `.env` 密钥一并带走，反向导入则会让目标实例的该值「钉」在 `settings` 表里，此后改目标实例的 `.env` 不再生效。**这一点只记录在本节**：导出页的警示文案保持简短（「导出文件含 API 和 OIDC 密钥，请谨慎保管该文件。」），不展开 `.env` 继承与钉住效应。
 

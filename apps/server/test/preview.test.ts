@@ -69,11 +69,6 @@ describe('预览上下文归化（白名单）', () => {
     expect(normalizePreviewContext('neutral.world-state.system', { anything: 1 })).toEqual({})
   })
 
-  it('greeting：sinceLast 支持 null 与字符串', () => {
-    expect(normalizePreviewContext('notification.greeting.user', { sinceLast: null })).toEqual({ sinceLast: null })
-    expect(normalizePreviewContext('notification.greeting.user', { sinceLast: '3 分钟前' })).toEqual({ sinceLast: '3 分钟前' })
-  })
-
   it('中立 Agent 配方：extra / context / members 归化', () => {
     expect(normalizePreviewContext('neutral.followup.system', { extra: '人设' })).toEqual({ extra: '人设' })
     expect(normalizePreviewContext('neutral.followup.user', { context: '记录', extra: '忽略' })).toEqual({ context: '记录' })

@@ -112,14 +112,3 @@ export function broadcastGroupMembers(userId: string, conversationId: string) {
 export function broadcastUnreadUpdate(userId: string, conversationId: string, unreadCount: number) {
   publish(userId, undefined, { type: 'unread_update', conversation_id: conversationId, unread_count: unreadCount })
 }
-
-/** 查询用户当前活跃设备数 */
-export function getActiveDeviceCount(userId: string): number {
-  const set = subscribers.get(userId)
-  if (!set) return 0
-  let count = 0
-  for (const sub of set) {
-    if (!sub.aborted) count++
-  }
-  return count
-}

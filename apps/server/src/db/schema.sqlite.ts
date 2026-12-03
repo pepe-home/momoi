@@ -1,4 +1,4 @@
-import { sqliteTable, text, integer, primaryKey, uniqueIndex, index } from 'drizzle-orm/sqlite-core'
+import { sqliteTable, text, integer, primaryKey, index } from 'drizzle-orm/sqlite-core'
 
 export const conversations = sqliteTable('conversations', {
   id: text('id').primaryKey(),
@@ -127,20 +127,6 @@ export const qqGroupConversations = sqliteTable('qq_group_conversations', {
   created_at: integer('created_at').notNull(),
 }, (table) => [
   primaryKey({ columns: [table.app_id, table.group_openid] }),
-])
-
-export const pushSubscriptions = sqliteTable('push_subscriptions', {
-  id: integer('id').primaryKey({ autoIncrement: true }),
-  user_id: text('user_id').notNull(),
-  device_id: text('device_id').notNull(),
-  endpoint: text('endpoint').notNull(),
-  p256dh: text('p256dh').notNull(),
-  auth: text('auth').notNull(),
-  created_at: integer('created_at').notNull(),
-}, (t) => [
-  // 与 db/ddl.ts 的 UNIQUE(user_id, device_id) 对齐（此前 schema 未声明，
-  // 曾致 endpoint 键控 upsert 撞物理约束 500）
-  uniqueIndex('uq_push_user_device').on(t.user_id, t.device_id),
 ])
 
 // 用量流水（周额度账本）：每次生成一行，按 week_start 聚合。

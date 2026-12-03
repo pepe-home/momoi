@@ -3,7 +3,7 @@
 // ============================================================
 // 未读 = role='assistant' 且 created_at > conversations.last_read_at 的消息数。
 // 口径必须与 GET /conversations 列表的 unread_count 子查询完全一致，
-// 供 saveAssistantMsg / visit-greeting / IM 回复等「写入新消息」路径
+// 供 saveAssistantMsg / IM 回复等「写入新消息」路径
 // 广播 unread_update 时复用，避免各处内联 SQL 漂移。
 
 import { db, conversations, messages } from '../db/index.js'

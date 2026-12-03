@@ -7,8 +7,8 @@ const UNREAD = 3
 /**
  * Introduction page 8 mock — the same account across devices: a sidebar card on
  * the left (with search + an unread badge), a phone outline on the right, a
- * pulsing sync hub between them, and two ambient chips below — the offline
- * nudge and the on-return greeting. Semantic tokens only.
+ * pulsing sync hub between them, and an ambient chip below — the offline
+ * nudge. Semantic tokens only.
  */
 export function MockCompanion() {
   const { t } = useTranslation()
@@ -61,14 +61,10 @@ export function MockCompanion() {
         </div>
       </div>
 
-      {/* Ambient chips: offline nudge (left) + on-return greeting (right) */}
+      {/* Ambient chip：离线催回 */}
       <div className="absolute bottom-0 left-0 flex items-center gap-1 rounded-lg border border-border bg-card px-2 py-1 shadow-sm text-[8px] leading-none">
         <Bell className="h-2.5 w-2.5 shrink-0 text-primary" aria-hidden="true" />
         <span className="truncate max-w-[104px]">{t('intro.mock.pushNudge')}</span>
-      </div>
-      <div className="absolute bottom-0 right-0 flex items-center gap-1 rounded-lg border border-border bg-card px-2 py-1 shadow-sm text-[8px] leading-none">
-        <span className="h-2.5 w-2.5 rounded-full bg-primary shrink-0" />
-        <span className="truncate max-w-[96px]">{t('intro.mock.greetingText')}</span>
       </div>
     </div>
   )

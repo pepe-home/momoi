@@ -2,7 +2,6 @@ import './env.js'
 import { db, settings, agents, mcpServers, userAgentMemories } from '../db/index.js'
 import { eq, and, desc } from 'drizzle-orm'
 import { randomUUID } from 'crypto'
-import { getWebPush } from './web-push.js'
 import type { AppConfig, Agent, McpServerConfig, UserAgentMemory } from '@momoi/shared/types'
 import {
   DEFAULT_APP_NAME,
@@ -445,29 +444,4 @@ export async function deleteUserAgentMemories(userId: string, agentId: string): 
     await db.delete(userAgentMemories).where(scope).run()
   }
   return rows.length
-}
-
-// ---- VAPID Keys for Web Push ----
-
-let _vapidKeys: { publicKey: string; privateKey: string } | null = null
-
-export async function getVapidKeys(): Promise<{ publicKey: string; privateKey: string }> {
-  if (_vapidKeys) return _vapidKeys
-
-  const privateKey = await getSetting('vapid_private_key', '')
-  const publicKey = await getSetting('vapid_public_key', '')
-
-  if (privateKey && publicKey) {
-    _vapidKeys = { publicKey, privateKey }
-    return _vapidKeys
-  }
-
-  // Generate on first use
-  const webPush = await getWebPush()
-  const keys = webPush.generateVAPIDKeys()
-  await setSetting('vapid_private_key', keys.privateKey)
-  await setSetting('vapid_public_key', keys.publicKey)
-  _vapidKeys = keys as { publicKey: string; privateKey: string }
-  console.log('[vapid] Generated new VAPID key pair')
-  return _vapidKeys
 }

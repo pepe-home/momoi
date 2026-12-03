@@ -25,8 +25,6 @@ import {
   buildOrchestrationUserMessage,
   buildWorldStateSettlementSystemPrompt,
   buildWorldStateSettlementUserMessage,
-  buildGreetingInstruction,
-  buildPushInstruction,
   getFabricatedReply,
   getRetryPlaceholder,
   resolveToolDescription,
@@ -65,8 +63,6 @@ const BUILDERS: Record<string, (ctx: any, name: string) => string> = {
   'neutral.orchestration.user': (ctx) => buildOrchestrationUserMessage(ctx),
   'neutral.world-state.system': () => buildWorldStateSettlementSystemPrompt(),
   'neutral.world-state.user': (ctx) => buildWorldStateSettlementUserMessage(ctx),
-  'notification.greeting.user': (ctx) => buildGreetingInstruction(ctx),
-  'notification.push.user': () => buildPushInstruction(),
   'retry.message': (_ctx, name) => (name === 'fabricated-reply' ? getFabricatedReply() : getRetryPlaceholder()),
   'tool.description': (ctx) => {
     const def = getToolDefinitions().find((d) => d.name === ctx.name)

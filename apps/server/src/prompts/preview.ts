@@ -13,7 +13,6 @@ import {
   ORCHESTRATION_TARGETS,
   WORLD_STATE_TARGETS,
 } from './fragments/neutral.js'
-import { GREETING_TARGET } from './fragments/notification.js'
 
 function asString(v: unknown): string | undefined {
   return typeof v === 'string' ? v : undefined
@@ -120,8 +119,6 @@ export function normalizePreviewContext(
       return { context: asString(input.context) ?? '', stateBlock: asString(input.stateBlock) ?? '' }
     case ORCHESTRATION_TARGETS.user:
       return { members: asStringArray(input.members) ?? [], context: asString(input.context) ?? '' }
-    case GREETING_TARGET:
-      return { sinceLast: input.sinceLast == null ? null : asString(input.sinceLast) ?? null }
     default:
       return {}
   }

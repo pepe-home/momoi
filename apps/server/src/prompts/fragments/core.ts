@@ -2,7 +2,7 @@
 // 提示词片段 · 核心（人设兜底）
 // ============================================================
 // 人设兜底链 `agent.system_prompt || DEFAULT_SYSTEM_PROMPT || 默认人设`
-// 原先在三处重复（pi-adapter / visit-greeting / push-scheduler）。
+// 原先在多处重复（pi-adapter 等）。
 // 现在收敛为 resolveAgentPersona() 单一入口，默认人设文本本身
 // 也作为规则片段（persona/fallback）可被找到、覆盖。
 // ============================================================

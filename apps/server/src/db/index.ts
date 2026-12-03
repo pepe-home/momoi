@@ -42,7 +42,6 @@ export const {
   qqBindings,
   qqGroupConversations,
   userAgentMemories,
-  pushSubscriptions,
   worlds,
   workspaces,
   usageLedger,

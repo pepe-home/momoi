@@ -149,17 +149,6 @@ export const MIGRATION_SQL = `
     created_at INTEGER NOT NULL DEFAULT (unixepoch())
   );
 
-  CREATE TABLE IF NOT EXISTS push_subscriptions (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id TEXT NOT NULL,
-    device_id TEXT NOT NULL,
-    endpoint TEXT NOT NULL,
-    p256dh TEXT NOT NULL,
-    auth TEXT NOT NULL,
-    created_at INTEGER NOT NULL DEFAULT (unixepoch()),
-    UNIQUE(user_id, device_id)
-  );
-
   CREATE TABLE IF NOT EXISTS worlds (
     conversation_id TEXT PRIMARY KEY REFERENCES conversations(id) ON DELETE CASCADE,
     laws            TEXT NOT NULL DEFAULT '',  -- 可变：世界法则

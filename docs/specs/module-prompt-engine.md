@@ -25,7 +25,6 @@
 | `apps/server/src/prompts/fragments/core.ts` | 默认人设兜底 + `resolveAgentPersona()` |
 | `apps/server/src/prompts/fragments/chat.ts` | 主对话系统提示词（`chat.system`，13 个片段） |
 | `apps/server/src/prompts/fragments/neutral.ts` | 追问 / 建议 / 发言调度（中立 Agent） |
-| `apps/server/src/prompts/fragments/notification.ts` | 访问问候 / 离线推送指令 |
 | `apps/server/src/prompts/fragments/retry.ts` | 敏感词规避链路的注入消息文本 |
 | `apps/server/src/prompts/fragments/tools.ts` | 工具描述目录（`tool/<name>`） |
 | `apps/server/src/routes/prompts.ts` | 管理端目录与预览 API |
@@ -106,8 +105,6 @@ memory → persona → rules → scene → environment → capabilities
 | `neutral.suggestions.system` / `.user` | 回复后 3 条追问建议 | `buildSuggestionsSystemPrompt` / `buildSuggestionsUserMessage` |
 | `neutral.orchestration.system` / `.user` | 群聊发言顺序裁决 | `buildOrchestrationSystemPrompt` / `buildOrchestrationUserMessage` |
 | `neutral.world-state.system` / `.user` | 世界状态轮末结算（世界裁决者） | `buildWorldStateSettlementSystemPrompt` / `buildWorldStateSettlementUserMessage` |
-| `notification.greeting.user` | 访问问候（Web Push 生成） | `buildGreetingInstruction({ sinceLast })` |
-| `notification.push.user` | 离线推送（催回消息生成） | `buildPushInstruction()` |
 | `persona.fallback` | 人设兜底链末端 | `resolveAgentPersona()` |
 | `retry.message` | 敏感词规避链路注入对话流 | `getFabricatedReply()` / `getRetryPlaceholder()` |
 | `tool.description` | 工具描述目录（按工具名单独渲染） | `resolveToolDescription(def)` |

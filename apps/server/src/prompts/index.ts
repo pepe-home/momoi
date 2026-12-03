@@ -45,14 +45,6 @@ export {
   WORLD_STATE_TARGETS,
 } from './fragments/neutral.js'
 
-// ---- 通知 ----
-export {
-  buildGreetingInstruction,
-  buildPushInstruction,
-  GREETING_TARGET,
-  PUSH_TARGET,
-} from './fragments/notification.js'
-
 // ---- 重试消息 ----
 export {
   getFabricatedReply,
