@@ -1,10 +1,13 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Input } from '../../ui/input'
 import { Button } from '../../ui/button'
 import { Switch } from '../../ui/switch'
 import { Loading } from '../../ui/spinner'
+import { AlertTriangle, RotateCcw } from 'lucide-react'
 import { api } from '../../../lib/api'
+import { errT } from '../../../i18n'
+import { Field, SaveStatus, SectionTitle } from '../FormField'
 import { useAutoSave } from '../../../hooks/useAutoSave'
 import { useToast } from '../../ui/toast'
 
@@ -19,6 +22,8 @@ export function ExperienceSettings() {
   const { t } = useTranslation()
   const { toast } = useToast()
   const [config, setConfig] = useState<any>(null)
+  /** 配置读取失败：失败时不能停在无限加载，要给原因与重试 */
+  const [loadError, setLoadError] = useState<unknown>(null)
   const [questions, setQuestions] = useState<string[]>(() => Array(RECOMMENDED_QUESTION_COUNT).fill(''))
   const [followups, setFollowups] = useState<string[]>(() => Array(FOLLOWUP_QUESTION_COUNT).fill(''))
   const faviconInputRef = useRef<HTMLInputElement>(null)
@@ -63,15 +68,21 @@ export function ExperienceSettings() {
     },
   })
 
-  useEffect(() => {
+  const loadConfig = useCallback(() => {
+    setLoadError(null)
     api.getConfig().then((c) => {
       setConfig(c)
       const rq = c.recommended_questions || []
       setQuestions((prev) => prev.map((_, i) => rq[i] || ''))
       const fq = c.followup_questions || []
       setFollowups((prev) => prev.map((_, i) => fq[i] || ''))
-    }).catch(console.error)
+    }).catch((err) => {
+      console.error(err)
+      setLoadError(err)
+    })
   }, [])
+
+  useEffect(() => { loadConfig() }, [loadConfig])
 
   const handleFaviconChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
@@ -96,7 +107,7 @@ export function ExperienceSettings() {
   }
 
   /** 通用问题输入组：带长度计数器，超长标红；失焦时提交（校验在 save 内） */
-  const renderQuestionInputs = (values: string[], setValues: (v: string[]) => void, placeholderKey: string) => (
+  const renderQuestionInputs = (values: string[], setValues: (v: string[]) => void, placeholderKey: string, ariaLabel?: string) => (
     <div className="space-y-2 mt-1">
       {values.map((val, i) => (
         <div className="relative" key={i}>
@@ -110,6 +121,7 @@ export function ExperienceSettings() {
             }}
             onBlur={() => autoSave.saveSoon()}
             placeholder={t(placeholderKey, { n: i + 1 })}
+            aria-label={ariaLabel ? `${ariaLabel} ${i + 1}` : undefined}
             className="pr-12"
           />
           <span className={`absolute right-3 top-1/2 -translate-y-1/2 text-xs ${val.length > QUESTION_MAX_LENGTH ? 'text-destructive' : 'text-muted-foreground'}`}>
@@ -120,70 +132,106 @@ export function ExperienceSettings() {
     </div>
   )
 
+  if (loadError) {
+    return (
+      <div className="flex items-center gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+        <AlertTriangle className="h-4 w-4 flex-shrink-0" />
+        <span className="flex-1 min-w-0">
+          {t('settings.loadFailed')}
+          <span className="ml-1 text-destructive/70 break-all">{errT(loadError)}</span>
+        </span>
+        <Button variant="outline" size="sm" className="flex-shrink-0" onClick={loadConfig}>
+          <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
+          {t('common.retry')}
+        </Button>
+      </div>
+    )
+  }
   if (!config) return <Loading className="py-16" />
 
   return (
-    <div className="space-y-4 pt-4">
-      <div>
-        <label className="text-sm font-medium">{t('settings.appName')}</label>
-        <Input
-          value={config.app_name || ''}
-          onChange={(e) => { setConfig((prev: any) => prev ? { ...prev, app_name: e.target.value } : prev); autoSave.markDirty() }}
-          onBlur={() => autoSave.saveSoon()}
-          className="mt-1"
-          placeholder={t('settings.appNamePlaceholder')}
-        />
-      </div>
-      <div>
-        <label className="text-sm font-medium">{t('settings.appFavicon')}</label>
-        <div className="flex items-center gap-4 mt-1">
-          {config.app_favicon ? (
-            <img src={config.app_favicon} alt={t('settings.altFaviconPreview')} className="h-8 w-8 rounded" />
-          ) : (
-            <div className="h-8 w-8 rounded bg-muted flex items-center justify-center text-xs">{t('settings.placeholderDefaultFavicon')}</div>
+    <div>
+      <SectionTitle>{t('settings.sectionBrand')}</SectionTitle>
+      <div className="space-y-4">
+        <Field label={t('settings.appName')}>
+          {(id) => (
+            <Input
+              id={id}
+              value={config.app_name || ''}
+              onChange={(e) => { setConfig((prev: any) => prev ? { ...prev, app_name: e.target.value } : prev); autoSave.markDirty() }}
+              onBlur={() => autoSave.saveSoon()}
+              className="mt-1"
+              placeholder={t('settings.appNamePlaceholder')}
+            />
           )}
-          <input ref={faviconInputRef} type="file" accept="image/*" className="hidden" onChange={handleFaviconChange} />
-          <Button variant="outline" size="sm" onClick={() => faviconInputRef.current?.click()}>
-            {t('settings.uploadFavicon')}
-          </Button>
-          {config.app_favicon && (
-            <Button variant="ghost" size="sm" onClick={() => { setConfig((prev: any) => prev ? { ...prev, app_favicon: '' } : prev); autoSave.saveSoon() }}>
-              {t('common.remove')}
-            </Button>
+        </Field>
+        <Field label={t('settings.appFavicon')}>
+          {() => (
+            <div className="flex items-center gap-4 mt-1">
+              {config.app_favicon ? (
+                <img src={config.app_favicon} alt={t('settings.sectionFaviconAlt')} className="h-8 w-8 rounded" />
+              ) : (
+                <div className="h-8 w-8 rounded bg-muted flex items-center justify-center text-xs text-muted-foreground">{t('settings.placeholderDefaultFavicon')}</div>
+              )}
+              <input ref={faviconInputRef} type="file" accept="image/*" className="hidden" onChange={handleFaviconChange} />
+              <Button variant="outline" size="sm" onClick={() => faviconInputRef.current?.click()}>
+                {t('settings.uploadFavicon')}
+              </Button>
+              {config.app_favicon && (
+                <Button variant="ghost" size="sm" onClick={() => { setConfig((prev: any) => prev ? { ...prev, app_favicon: '' } : prev); autoSave.saveSoon() }}>
+                  {t('common.remove')}
+                </Button>
+              )}
+            </div>
           )}
-        </div>
-      </div>
-      <div>
-        <label className="text-sm font-medium">{t('settings.appBackground')}</label>
-        <div className="flex items-center gap-4 mt-1">
-          {config.app_background ? (
-            <div className="h-12 w-12 rounded border" style={{ backgroundImage: `url(${config.app_background})`, backgroundSize: 'cover', backgroundPosition: 'center' }} />
-          ) : (
-            <div className="h-12 w-12 rounded bg-muted flex items-center justify-center text-xs">{t('settings.placeholderNoBackground')}</div>
+        </Field>
+        <Field label={t('settings.appBackground')}>
+          {() => (
+            <div className="flex items-center gap-4 mt-1">
+              {config.app_background ? (
+                <div
+                  role="img"
+                  aria-label={t('settings.sectionBackgroundPreview')}
+                  className="h-12 w-12 rounded border"
+                  style={{ backgroundImage: `url(${config.app_background})`, backgroundSize: 'cover', backgroundPosition: 'center' }}
+                />
+              ) : (
+                <div className="h-12 w-12 rounded bg-muted flex items-center justify-center text-xs text-muted-foreground">{t('settings.placeholderNoBackground')}</div>
+              )}
+              <input ref={backgroundInputRef} type="file" accept="image/*" className="hidden" onChange={handleBackgroundChange} />
+              <Button variant="outline" size="sm" onClick={() => backgroundInputRef.current?.click()}>
+                {t('settings.uploadBackground')}
+              </Button>
+              {config.app_background && (
+                <Button variant="ghost" size="sm" onClick={() => { setConfig((prev: any) => prev ? { ...prev, app_background: '' } : prev); autoSave.saveSoon() }}>
+                  {t('common.remove')}
+                </Button>
+              )}
+            </div>
           )}
-          <input ref={backgroundInputRef} type="file" accept="image/*" className="hidden" onChange={handleBackgroundChange} />
-          <Button variant="outline" size="sm" onClick={() => backgroundInputRef.current?.click()}>
-            {t('settings.uploadBackground')}
-          </Button>
-          {config.app_background && (
-            <Button variant="ghost" size="sm" onClick={() => { setConfig((prev: any) => prev ? { ...prev, app_background: '' } : prev); autoSave.saveSoon() }}>
-              {t('common.remove')}
-            </Button>
+        </Field>
+        <Field inline label={t('settings.showGithub')}>
+          {(id) => (
+            <Switch id={id} checked={config.show_github !== false} onCheckedChange={(v) => { setConfig((prev: any) => prev ? { ...prev, show_github: v } : prev); autoSave.saveNow() }} />
           )}
-        </div>
+        </Field>
       </div>
-      <div className="flex items-center gap-3">
-        <label className="text-sm font-medium">{t('settings.showGithub')}</label>
-        <Switch checked={config.show_github !== false} onCheckedChange={(v) => { setConfig((prev: any) => prev ? { ...prev, show_github: v } : prev); autoSave.saveNow() }} />
+
+      <SectionTitle>{t('settings.sectionQuestions')}</SectionTitle>
+      <div className="space-y-4">
+        {/* 分节标题即这组输入的含义，字段内不再重复标签；无障碍名称由 aria-label 承载 */}
+        <fieldset>
+          <legend className="sr-only">{t('settings.recommendedQuestions')}</legend>
+          {renderQuestionInputs(questions, setQuestions, 'settings.questionPlaceholder', t('settings.recommendedQuestions'))}
+        </fieldset>
+        <fieldset>
+          <legend className="text-sm font-medium mb-1">{t('settings.followupQuestions')}</legend>
+          {renderQuestionInputs(followups, setFollowups, 'settings.followupPlaceholder', t('settings.followupQuestions'))}
+        </fieldset>
       </div>
-      <div>
-        <label className="text-sm font-medium">{t('settings.recommendedQuestions')}</label>
-        {renderQuestionInputs(questions, setQuestions, 'settings.questionPlaceholder')}
-      </div>
-      <div>
-        <label className="text-sm font-medium">{t('settings.followupQuestions')}</label>
-        {renderQuestionInputs(followups, setFollowups, 'settings.followupPlaceholder')}
-      </div>
+
+      <SaveStatus saving={autoSave.saving} error={autoSave.error} onRetry={autoSave.retry} />
     </div>
   )
 }
+

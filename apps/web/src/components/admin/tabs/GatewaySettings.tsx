@@ -4,9 +4,12 @@ import { Input } from '../../ui/input'
 import { Switch } from '../../ui/switch'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui/select'
 import { Loading } from '../../ui/spinner'
-import { Eye, EyeOff } from 'lucide-react'
+import { AlertTriangle, Eye, EyeOff, RotateCcw } from 'lucide-react'
 import { api } from '../../../lib/api'
 import { useAutoSave } from '../../../hooks/useAutoSave'
+import { errT } from '../../../i18n'
+import { Button } from '../../ui/button'
+import { Field, FieldGrid, SaveStatus, SectionTitle } from '../FormField'
 import { WorkBuddyCredentialPanel } from './WorkBuddyCredentialPanel'
 import type { GatewaySource } from '@momoi/shared/types'
 
@@ -28,6 +31,8 @@ export const GatewaySettings = forwardRef<GatewaySettingsHandle, GatewaySettings
 ) {
   const { t } = useTranslation()
   const [config, setConfig] = useState<any>(null)
+  /** 配置读取失败（区别于「尚未读完」）：失败时不能停在无限加载，要给原因与重试 */
+  const [loadError, setLoadError] = useState<unknown>(null)
   const [showApiKey, setShowApiKey] = useState(false)
 
   // 自动保存读最新 config（不能在 hook 里闭包捕获，否则存的是旧值）
@@ -45,14 +50,20 @@ export const GatewaySettings = forwardRef<GatewaySettingsHandle, GatewaySettings
     },
   })
 
-  useEffect(() => {
+  const loadConfig = useCallback(() => {
+    setLoadError(null)
     api.getConfig().then((cfg) => {
       setConfig(cfg)
       onSourceChange?.(normalizeSource(cfg.gateway_source))
-    }).catch(console.error)
+    }).catch((err) => {
+      console.error(err)
+      setLoadError(err)
+    })
     // onSourceChange 在父级是稳定 setState，无需进 deps
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  useEffect(() => { loadConfig() }, [loadConfig])
 
   /** 改一个字段并（按类型）触发保存 */
   const patch = useCallback((next: Record<string, unknown>, mode: 'now' | 'blur') => {
@@ -72,10 +83,12 @@ export const GatewaySettings = forwardRef<GatewaySettingsHandle, GatewaySettings
         api_endpoint: envGateway.api_endpoint,
         api_key: envGateway.api_key,
       } : prev)
+      // 只填了表单，仍需一次性落地；否则用户以为已生效却在下次失焦时才存
+      autoSave.saveNow()
     } catch (err) {
       console.error(err)
     }
-  }, [])
+  }, [autoSave])
 
   const handleSourceChange = useCallback((value: string) => {
     const next = normalizeSource(value)
@@ -86,138 +99,166 @@ export const GatewaySettings = forwardRef<GatewaySettingsHandle, GatewaySettings
 
   useImperativeHandle(ref, () => ({ loadFromEnv: handleLoadFromEnv }), [handleLoadFromEnv])
 
+  if (loadError) {
+    return (
+      <div className="flex items-center gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+        <AlertTriangle className="h-4 w-4 flex-shrink-0" />
+        <span className="flex-1 min-w-0">
+          {t('settings.loadFailed')}
+          <span className="ml-1 text-destructive/70 break-all">{errT(loadError)}</span>
+        </span>
+        <Button variant="outline" size="sm" className="flex-shrink-0" onClick={loadConfig}>
+          <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
+          {t('common.retry')}
+        </Button>
+      </div>
+    )
+  }
   if (!config) return <Loading className="py-16" />
 
   return (
-    <div className="space-y-4 pt-4">
-      <div>
-        <label className="text-sm font-medium">{t('settings.gatewaySource')}</label>
-        <Select value={source} onValueChange={handleSourceChange}>
-          <SelectTrigger className="mt-1">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="custom">{t('settings.gatewaySourceCustom')}</SelectItem>
-            <SelectItem value="workbuddy">{t('settings.gatewaySourceWorkBuddy')}</SelectItem>
-          </SelectContent>
-        </Select>
+    <div>
+      <SectionTitle>{t('settings.sectionModel')}</SectionTitle>
+      <div className="space-y-4">
+        <Field label={t('settings.gatewaySource')}>
+          {(id) => (
+            <Select value={source} onValueChange={handleSourceChange}>
+              <SelectTrigger id={id} className="mt-1">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="custom">{t('settings.gatewaySourceCustom')}</SelectItem>
+                <SelectItem value="workbuddy">{t('settings.gatewaySourceWorkBuddy')}</SelectItem>
+              </SelectContent>
+            </Select>
+          )}
+        </Field>
+
+        {source === 'custom' ? (
+          <>
+            <Field label={t('settings.apiEndpoint')}>
+              {(id) => (
+                <Input id={id} value={config.api_endpoint || ''} onChange={(e) => patch({ api_endpoint: e.target.value }, 'blur')} onBlur={() => autoSave.saveSoon()} className="mt-1" />
+              )}
+            </Field>
+            <Field label={t('settings.apiKey')}>
+              {(id) => (
+                <div className="relative mt-1">
+                  <Input
+                    id={id}
+                    type={showApiKey ? 'text' : 'password'}
+                    value={config.api_key || ''}
+                    onChange={(e) => patch({ api_key: e.target.value }, 'blur')}
+                    onBlur={() => autoSave.saveSoon()}
+                    className="pr-10"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowApiKey(!showApiKey)}
+                    aria-label={t(showApiKey ? 'settings.hideApiKey' : 'settings.showApiKey')}
+                    aria-pressed={showApiKey}
+                    className="absolute right-1 top-1/2 -translate-y-1/2 inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-accent transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    {showApiKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+              )}
+            </Field>
+          </>
+        ) : (
+          <WorkBuddyCredentialPanel />
+        )}
+
+        <Field label={t('settings.contextWindow')}>
+          {(id) => (
+            <Input
+              id={id}
+              type="number"
+              min={1}
+              value={config.context_window ?? 128000}
+              onChange={(e) => patch({ context_window: Number(e.target.value) || 128000 }, 'blur')}
+              onBlur={() => autoSave.saveSoon()}
+              className="mt-1"
+            />
+          )}
+        </Field>
       </div>
 
-      {source === 'custom' ? (
-        <>
-          <div>
-            <label className="text-sm font-medium">{t('settings.apiEndpoint')}</label>
-            <Input value={config.api_endpoint || ''} onChange={(e) => patch({ api_endpoint: e.target.value }, 'blur')} onBlur={() => autoSave.saveSoon()} className="mt-1" />
-          </div>
-          <div>
-            <label className="text-sm font-medium">{t('settings.apiKey')}</label>
-            <div className="relative mt-1">
-              <Input
-                type={showApiKey ? 'text' : 'password'}
-                value={config.api_key || ''}
-                onChange={(e) => patch({ api_key: e.target.value }, 'blur')}
-                onBlur={() => autoSave.saveSoon()}
-                className="pr-10"
-              />
-              <button
-                type="button"
-                onClick={() => setShowApiKey(!showApiKey)}
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-              >
-                {showApiKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-              </button>
-            </div>
-          </div>
-        </>
-      ) : (
-        <WorkBuddyCredentialPanel />
-      )}
+      <SectionTitle hint={t('settings.sectionFeaturesHint')}>{t('settings.sectionFeatures')}</SectionTitle>
+      <div className="space-y-3">
+        <Field inline label={t('settings.supportInfiniteMode')}>
+          {(id) => (
+            <Switch id={id} checked={config.support_infinite_mode !== false} onCheckedChange={(v) => patch({ support_infinite_mode: v }, 'now')} />
+          )}
+        </Field>
+        <Field inline label={t('settings.supportAttachments')}>
+          {(id) => (
+            <Switch id={id} checked={!!config.support_attachments} onCheckedChange={(v) => patch({ support_attachments: v }, 'now')} />
+          )}
+        </Field>
+        <Field inline label={t('settings.useExternalImageHosting')}>
+          {(id) => (
+            <Switch id={id} checked={!!config.use_external_image_hosting} onCheckedChange={(v) => patch({ use_external_image_hosting: v }, 'now')} />
+          )}
+        </Field>
+        <Field inline label={t('settings.allowImConversations')}>
+          {(id) => (
+            <Switch id={id} checked={config.allow_im_conversations !== false} onCheckedChange={(v) => patch({ allow_im_conversations: v }, 'now')} />
+          )}
+        </Field>
+      </div>
 
-      <div>
-        <label className="text-sm font-medium">{t('settings.contextWindow')}</label>
-        <Input
-          type="number"
-          min={1}
-          value={config.context_window ?? 128000}
-          onChange={(e) => patch({ context_window: Number(e.target.value) || 128000 }, 'blur')}
-          onBlur={() => autoSave.saveSoon()}
-          className="mt-1"
-        />
-      </div>
-      <div className="flex items-center gap-3">
-        <label className="text-sm font-medium">{t('settings.supportInfiniteMode')}</label>
-        <Switch
-          checked={config.support_infinite_mode !== false}
-          onCheckedChange={(v) => patch({ support_infinite_mode: v }, 'now')}
-        />
-      </div>
-      <div className="flex items-center gap-3">
-        <label className="text-sm font-medium">{t('settings.supportAttachments')}</label>
-        <Switch
-          checked={!!config.support_attachments}
-          onCheckedChange={(v) => patch({ support_attachments: v }, 'now')}
-        />
-      </div>
-      <div className="flex items-center gap-3">
-        <label className="text-sm font-medium">{t('settings.useExternalImageHosting')}</label>
-        <Switch
-          checked={!!config.use_external_image_hosting}
-          onCheckedChange={(v) => patch({ use_external_image_hosting: v }, 'now')}
-        />
-      </div>
-      <div className="flex items-center gap-3">
-        <label className="text-sm font-medium">{t('settings.allowImConversations')}</label>
-        <Switch
-          checked={config.allow_im_conversations !== false}
-          onCheckedChange={(v) => patch({ allow_im_conversations: v }, 'now')}
-        />
-      </div>
       {/* 限流：分桶滑动窗口，见 middleware/requestGate.ts */}
-      <div className="pt-2 border-t">
-        <div className="flex items-center gap-3 mb-3">
-          <label className="text-sm font-medium">{t('settings.rateLimitEnabled')}</label>
-          <Switch
-            checked={config.rate_limit_enabled !== false}
-            onCheckedChange={(v) => patch({ rate_limit_enabled: v }, 'now')}
-          />
-        </div>
-        <p className="text-xs text-muted-foreground mb-3">{t('settings.rateLimitHint')}</p>
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label className="text-sm font-medium">{t('settings.rateLimitGenerate')}</label>
+      <SectionTitle>{t('settings.sectionLimits')}</SectionTitle>
+      <div className="space-y-4">
+        <Field inline label={t('settings.rateLimitEnabled')} hint={t('settings.rateLimitHint')}>
+          {(id) => (
+            <Switch id={id} checked={config.rate_limit_enabled !== false} onCheckedChange={(v) => patch({ rate_limit_enabled: v }, 'now')} />
+          )}
+        </Field>
+        <FieldGrid>
+          <Field label={t('settings.rateLimitGenerate')}>
+            {(id) => (
+              <Input
+                id={id}
+                type="number"
+                min={0}
+                value={config.rate_limit_generate_per_min ?? 10}
+                onChange={(e) => patch({ rate_limit_generate_per_min: Math.max(0, Number(e.target.value) || 0) }, 'blur')} onBlur={() => autoSave.saveSoon()}
+                className="mt-1"
+              />
+            )}
+          </Field>
+          <Field label={t('settings.rateLimitRest')}>
+            {(id) => (
+              <Input
+                id={id}
+                type="number"
+                min={0}
+                value={config.rate_limit_rest_per_min ?? 120}
+                onChange={(e) => patch({ rate_limit_rest_per_min: Math.max(0, Number(e.target.value) || 0) }, 'blur')} onBlur={() => autoSave.saveSoon()}
+                className="mt-1"
+              />
+            )}
+          </Field>
+        </FieldGrid>
+        {/* 实例总额度：与各用户个人额度先到者拦截，见 lib/quota.ts */}
+        <Field label={t('settings.instanceQuota')} hint={t('settings.instanceQuotaHint')}>
+          {(id) => (
             <Input
+              id={id}
               type="number"
               min={0}
-              value={config.rate_limit_generate_per_min ?? 10}
-              onChange={(e) => patch({ rate_limit_generate_per_min: Math.max(0, Number(e.target.value) || 0) }, 'blur')} onBlur={() => autoSave.saveSoon()}
+              value={config.instance_weekly_quota_mtok ?? 0}
+              onChange={(e) => patch({ instance_weekly_quota_mtok: Math.max(0, Number(e.target.value) || 0) }, 'blur')} onBlur={() => autoSave.saveSoon()}
               className="mt-1"
             />
-          </div>
-          <div>
-            <label className="text-sm font-medium">{t('settings.rateLimitRest')}</label>
-            <Input
-              type="number"
-              min={0}
-              value={config.rate_limit_rest_per_min ?? 120}
-              onChange={(e) => patch({ rate_limit_rest_per_min: Math.max(0, Number(e.target.value) || 0) }, 'blur')} onBlur={() => autoSave.saveSoon()}
-              className="mt-1"
-            />
-          </div>
-        </div>
+          )}
+        </Field>
       </div>
 
-      {/* 实例总额度：与各用户个人额度先到者拦截，见 lib/quota.ts */}
-      <div className="pt-2 border-t">
-        <label className="text-sm font-medium">{t('settings.instanceQuota')}</label>
-        <Input
-          type="number"
-          min={0}
-          value={config.instance_weekly_quota_mtok ?? 0}
-          onChange={(e) => patch({ instance_weekly_quota_mtok: Math.max(0, Number(e.target.value) || 0) }, 'blur')} onBlur={() => autoSave.saveSoon()}
-          className="mt-1"
-        />
-        <p className="text-xs text-muted-foreground mt-1">{t('settings.instanceQuotaHint')}</p>
-      </div>
+      <SaveStatus saving={autoSave.saving} error={autoSave.error} onRetry={autoSave.retry} />
     </div>
   )
 })
+

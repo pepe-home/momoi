@@ -36,6 +36,10 @@ export interface AutoSaveHandle {
   saving: boolean
   /** 是否有尚未提交的改动 */
   dirty: boolean
+  /** 最近一次提交失败的原因；null = 无错误。调用方应就地展示并提供重试 */
+  error: unknown
+  /** 失败后重试：重新提交当前本地值 */
+  retry: () => void
   /** 标记有未提交改动（不再由调用方手动调 save，而是靠 saveSoon/saveNow 落地） */
   markDirty: () => void
 }
@@ -43,6 +47,7 @@ export interface AutoSaveHandle {
 export function useAutoSave({ save, onSaved, onError }: AutoSaveOptions): AutoSaveHandle {
   const [saving, setSaving] = useState(false)
   const [dirty, setDirty] = useState(false)
+  const [error, setError] = useState<unknown>(null)
 
   // 用 ref 保存最新函数，避免调用方每次渲染重建导致 hook 内部闭包过期
   const saveRef = useRef(save)
@@ -57,6 +62,8 @@ export function useAutoSave({ save, onSaved, onError }: AutoSaveOptions): AutoSa
   const pendingRef = useRef(false)
   /** 去抖计时器：同一次失焦操作可能触发多次，合并成一次请求 */
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  /** 已成功提交过的配置快照：内容没变就不必再发请求（见 flush） */
+  const lastSavedRef = useRef<string | null>(null)
 
   const flush = useCallback(async () => {
     if (inFlightRef.current) {
@@ -64,15 +71,30 @@ export function useAutoSave({ save, onSaved, onError }: AutoSaveOptions): AutoSa
       pendingRef.current = true
       return
     }
+    // 两次失焦之间并无改动（切标签、双击等）：本地值与上次成功提交的一致，
+    // 直接视为已保存，不再重复 PUT——否则每次「重试」都会原样重发，旧错误横幅永远消不掉。
+    try {
+      if (JSON.stringify(saveRef.current) === lastSavedRef.current) {
+        setDirty(false)
+        setError(null)
+        return
+      }
+    } catch {
+      /* 不可序列化的载荷：照常提交 */
+    }
     inFlightRef.current = true
     pendingRef.current = false
     setSaving(true)
     try {
       await saveRef.current()
       setDirty(false)
+      setError(null)
+      try { lastSavedRef.current = JSON.stringify(saveRef.current) } catch { lastSavedRef.current = null }
       onSavedRef.current?.()
     } catch (err) {
-      // API 层通常已经 toast 过；这里只把错误交给调用方做本地回滚
+      // 失败必须让调用方看得见（就地横幅 + 重试），不能只依赖 api 层的 toast：
+      // toast 4 秒即消失，而改动此刻只在本地、尚未持久化
+      setError(err)
       onErrorRef.current?.(err)
     } finally {
       inFlightRef.current = false
@@ -91,11 +113,13 @@ export function useAutoSave({ save, onSaved, onError }: AutoSaveOptions): AutoSa
       timerRef.current = null
     }
     setDirty(true)
+    setError(null)
     void flush()
   }, [flush])
 
   const saveSoon = useCallback(() => {
     setDirty(true)
+    setError(null)
     if (timerRef.current) clearTimeout(timerRef.current)
     // 120ms 去抖：同一次编辑里多个事件（change + blur）合并成一次提交
     timerRef.current = setTimeout(() => {
@@ -106,5 +130,11 @@ export function useAutoSave({ save, onSaved, onError }: AutoSaveOptions): AutoSa
 
   const markDirty = useCallback(() => setDirty(true), [])
 
-  return { saveNow, saveSoon, saving, dirty, markDirty }
+  /** 失败后重试：本地值原样再交一次（内容未变时会走上面的「一致即已保存」分支） */
+  const retry = useCallback(() => {
+    setError(null)
+    void flush()
+  }, [flush])
+
+  return { saveNow, saveSoon, saving, dirty, error, retry, markDirty }
 }
