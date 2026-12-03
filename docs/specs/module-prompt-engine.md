@@ -1,6 +1,8 @@
 # Spec — 提示词规则引擎（Prompt Rule Engine）
 
-## 概述
+## 要构建什么
+
+### 概述
 
 提示词规则引擎（`apps/server/src/prompts/`）把散落在服务端各处的提示词收敛为**可查找、可管理、可组装**的规则片段。三个核心概念：
 
@@ -10,9 +12,11 @@
 | 配方（目标） | `PromptTarget` + `PromptTargetSpec` | 某个调用场景要组装的完整提示词及其层顺序 |
 | 引擎 | `PromptEngine` | 注册表 + 组装流水线 + 逐段溯源 |
 
-设计立场：**提示词文本只应存在于 `prompts/fragments/**`**。装配方（pi-adapter、neutral-agent、通知模块等）只保留调用点，不再内联任何指令文本。
+设计立场：**提示词文本只应存在于 `prompts/fragments/**`**。装配方（pi-adapter、neutral-agent 等）只保留调用点，不再内联任何指令文本。
 
-## 涉及文件
+## 架构与代码对应
+
+### 涉及文件
 
 | 文件 | 职责 |
 |---|---|
@@ -30,7 +34,9 @@
 | `apps/server/src/routes/prompts.ts` | 管理端目录与预览 API |
 | `apps/server/test/**` | 引擎单测 + 黄金快照（全文锁定） |
 
-## 片段契约
+## 行为
+
+### 片段契约
 
 ```typescript
 interface PromptFragment<C extends object> {
@@ -53,7 +59,7 @@ interface PromptFragment<C extends object> {
 4. 同 id 重复注册 = 原位覆盖（保留注册序号，不改变既有排序）。
 5. 引擎为**纯内存、无 IO、无网络**：便于推理与测试（技能清单等外部数据由调用方注入上下文，见下）。
 
-## 组装流水线
+### 组装流水线
 
 ```
 assemble(target, ctx, opts?) →
@@ -68,7 +74,7 @@ assemble(target, ctx, opts?) →
 
 临时片段（`opts.fragments`）随本次组装注入，**不进入注册表**，同样参与层/优先级排序，来源标记为 `runtime` —— 对话记录等「数据块」以此身份参与组装。
 
-## 上下文（chat.system）
+### 上下文（chat.system）
 
 `ChatPromptContext` 是主对话配方的组装上下文（等价于旧 `BuildSystemPromptOptions` 的超集）：
 
@@ -96,7 +102,7 @@ memory → persona → rules → scene → environment → capabilities
 
 （此顺序复刻自迁移前的实际拼接顺序，含「用户记忆在人设之前」的既有事实；调整顺序只需改 `registry.ts` 中的一处定义。）
 
-## 内置配方清单
+### 内置配方清单
 
 | 配方 | 消费方 | 组装入口 |
 |---|---|---|
@@ -109,7 +115,7 @@ memory → persona → rules → scene → environment → capabilities
 | `retry.message` | 敏感词规避链路注入对话流 | `getFabricatedReply()` / `getRetryPlaceholder()` |
 | `tool.description` | 工具描述目录（按工具名单独渲染） | `resolveToolDescription(def)` |
 
-## 工具描述目录
+### 工具描述目录
 
 工具描述是模型每轮都会读到的提示词（写入工具 schema 的 `description`）。它们以 `tool/<工具名>` 注册进目录：
 
@@ -118,19 +124,7 @@ memory → persona → rules → scene → environment → capabilities
 - **注册策略**：`resolveToolDescription(def)` / `ensureToolDescription(def)` 按需登记（幂等：已存在的条目——包括运行时覆盖——不重注册）；管理端由 `seedToolDescriptions(getAllTools())` 批量播种。
 - **分层约束（刻意）**：`prompts/` 库**不 import 工具系统**——描述源由调用方注入（pi-adapter 手里的 `ToolDefinition` 就够了），避免把 DB（node:sqlite）与文档解析库拖进任何引用 `prompts/index.js` 的地方。MCP 工具描述来自远端、随连接变化，不进入目录（回退远程描述）。
 
-## 管理端接口
-
-挂载于 `adminAuthMiddleware` 之下（`/api/admin/prompts`，见 `routes/prompts.ts`）：
-
-| 方法 | 路径 | 说明 |
-|---|---|---|
-| GET | `/api/admin/prompts` | 配方清单（层顺序/连接符/片段数）+ 片段目录（id/目标/层/优先级/来源/说明/是否带条件/是否禁用） |
-| GET | `/api/admin/prompts/fragment?id=<片段 id>` | 单个片段的元信息与当前渲染文本 |
-| POST | `/api/admin/prompts/preview` | `{ target, context }` → 组装结果（text + 逐段 parts + 归化后的 context） |
-
-预览上下文按配方**白名单归化**（`normalizePreviewContext`）：未知键、类型不符的值一律丢弃。
-
-## 扩展方式
+### 扩展方式
 
 ```typescript
 // 1) 注册新片段（技能/插件在加载期调用）
@@ -156,6 +150,28 @@ promptEngine.defineTarget('my.custom.task', { layers: ['body'], separator: '\n' 
 
 **未包含在本版**：HTTP 层的持久化改写（存 DB + 管理 UI + 版本化）。引擎 API（register / override / disable）已为扩展预留入口；持久化属后续迭代（见 `DECISIONS.md` D47）。
 
+## 输入 / 输出
+
+### 管理端接口
+
+挂载于 `adminAuthMiddleware` 之下（`/api/admin/prompts`，见 `routes/prompts.ts`）：
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/admin/prompts` | 配方清单（层顺序/连接符/片段数）+ 片段目录（id/目标/层/优先级/来源/说明/是否带条件/是否禁用） |
+| GET | `/api/admin/prompts/fragment?id=<片段 id>` | 单个片段的元信息与当前渲染文本 |
+| POST | `/api/admin/prompts/preview` | `{ target, context }` → 组装结果（text + 逐段 parts + 归化后的 context） |
+
+预览上下文按配方**白名单归化**（`normalizePreviewContext`）：未知键、类型不符的值一律丢弃。
+
+## 约束
+
+不适用：约束已并入「行为」。
+
+## 边界条件
+
+不适用：现有契约中的边界条件已并入「行为」与「约束」章节。
+
 ## 验收标准
 
 1. `pnpm test` 全绿：引擎单测（排序/条件/覆盖/禁用/容错/临时片段/通配目标）+ 黄金快照（全部配方全文）+ 预览归化与路由。
@@ -168,3 +184,8 @@ promptEngine.defineTarget('my.custom.task', { layers: ['body'], separator: '\n' 
 pnpm --filter @momoi/server exec tsx scripts/smoke-prompt-e2e.ts
 # → 直接调用 runPiAgentLoop（不经 HTTP/鉴权/落库），验证「组装 → 上游 → 回复」整链
 ```
+
+## 完成定义
+
+- 如何判定已完成：「验收标准」全部满足，且「架构与代码对应」中的入口文件与测试仍存在。
+- 双向对齐自检：上对齐 `docs/ARCHITECTURE.md`「核心模块」中对应职责；下对齐上述源码入口与测试。

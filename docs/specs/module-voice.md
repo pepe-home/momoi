@@ -1,19 +1,23 @@
 # Spec — 声线模拟（Voice Simulation）
 
-## 概述
+## 要构建什么
+
+### 概述
 
 为 Agent 增加声线模拟能力：上传参考音频 → 克隆声线 → AI 回复后自动分句合成语音（GPT-SoVITS / CosyVoice）→ SSE 实时推送分段音频 → 消息气泡顶部播放按钮。
 
 **TTS 提供商接口** (`apps/server/src/ai/tts.ts` 中的 `TtsProvider`) 定义了两个操作：`registerVoice(audioPath)` 上传参考音频并返回 `speakerId`，以及 `synthesize(text, speakerId, settings)` 按句合成并返回 WAV `Buffer`。GPT-SoVITS（默认）和 CosyVoice 各有一个实现，通过工厂函数 `createTtsProvider(config)` 创建。
 
-## 涉及文件
+## 架构与代码对应
+
+### 涉及文件
 
 | 文件 | 职责 |
 |---|---|
 | `packages/shared/src/types.ts` | `VoiceSettings`、`VoiceAudioSegment` 类型；`Agent` 接口中的 `voice_enabled`/`voice_sample_url`/`voice_settings` 字段；`ServerMessage` 联合类型中的 `voice_segment`/`voice_done` 事件 |
 | `packages/shared/src/constants.ts` | `DEFAULT_TTS_ENDPOINT`（`http://localhost:9880`）、`DEFAULT_TTS_PROVIDER`（`gpt-sovits`） |
-| `apps/server/src/schema.ts` | `agents` 表：`voice_enabled`（boolean）、`voice_sample_url`（text）、`voice_settings`（text, JSON） |
-| `apps/server/src/config.ts` | `getTtsConfig()` / `updateTtsConfig()` — TTS endpoint + provider 的热配置；Agent CRUD 对 voice 字段的读写 |
+| `apps/server/src/db/schema.sqlite.ts` | `agents` 表：`voice_enabled`（boolean）、`voice_sample_url`（text）、`voice_settings`（text, JSON） |
+| `apps/server/src/lib/config.ts` | `getTtsConfig()` / `updateTtsConfig()` — TTS endpoint + provider 的热配置；Agent CRUD 对 voice 字段的读写 |
 | `apps/server/src/ai/tts.ts` | TTS 引擎：`TtsProvider` 接口、GPT-SoVITS / CosyVoice 实现、工厂函数、`synthesizeAndSave()` / `markVoiceComplete()` |
 | `apps/server/src/routes/admin.ts` | Agent 声线上传/克隆/状态查询/清除端点 + TTS 全局配置读写 |
 | `apps/server/src/routes/voice.ts` | REST 回退：`POST /api/voice/segments` 查询已合成语音分段 |
@@ -26,7 +30,7 @@
 | `apps/web/src/components/chat/MessageBubble.tsx` | 集成播放按钮 |
 | `apps/web/src/components/admin/tabs/AgentManager.tsx` | 声线配置 UI |
 
-## 数据模型
+### 数据模型
 
 ### Agent 扩展字段（`agents` 表）
 
@@ -103,7 +107,35 @@ interface VoiceAudioSegment {
 
 响应中的 duration 估算公式：`audioBuffer.length / 64000`（假定 32kHz 单声道 16bit WAV）。
 
-## 配置
+### 音频文件存储
+
+```
+data/voice/
+  {agent_id}/
+    sample.wav                 # 参考音频原文件（或 sample.mp3）
+    {message_id}/
+      seg_0.wav                # 第 1 句 TTS 合成结果（32kHz 单声道 16bit WAV）
+      seg_1.wav                # 第 2 句
+      manifest.json            # 分段元信息
+```
+
+### manifest.json
+
+```json
+{
+  "total_segments": 3,
+  "texts": ["第一句原文", "第二句原文", "第三句原文"],
+  "complete": false
+}
+```
+
+- `synthesizeAndSave()` 每次写入一个 segment 时更新 manifest
+- `markVoiceComplete()` 在所有 segment 完成后将 `complete` 设为 `true`
+- `POST /api/voice/segments` 通过 manifest 重建响应
+
+## 行为
+
+### 配置
 
 ### TTS 全局热配置
 
@@ -123,7 +155,35 @@ updateTtsConfig(partial: Partial<{ endpoint: string; provider: string }>): Promi
 
 **运行时行为**：每次聊天请求触发语音合成时，`chat.ts` 调 `getTtsConfig()` 以获取当前最新配置（支持运行时热更新，无需重启）。`clone` 端点调用 `getTtsConfig()` 后传给 `createTtsProvider()` 以确定向哪个 TTS 后端注册声线。
 
-## API 契约
+### 合成 Pipeline
+
+```
+AI 回复完成
+  → 检查 agent.voice_enabled && voiceSettings.speakerId 存在
+  → 分句（正则 /[。！？.!?\n]/，单句最长 40 字符）
+  → fork 异步任务（不阻塞 SSE token 流）
+    → 读 TTS 全局配置 (getTtsConfig)
+    → 构建 TtsSynthesisSettings { speed, pitch }
+    → createTtsProvider(config)
+    → 逐句调 synthesizeAndSave()
+      → provider.synthesize(text, speakerId, settings) → Buffer
+      → 写 WAV 到 data/voice/{agentId}/{messageId}/seg_{i}.wav
+      → 写/更新 manifest.json
+      → SSE voice_segment
+    → 全部完成后 markVoiceComplete()
+    → SSE voice_done
+```
+
+**分句规则**：
+- 句子边界正则：`/[。！？.!?\n]/`
+- 单句长度上限：40 字符（超过则按 40 字符硬切）
+- 实现：`chat.ts` 中的 `splitSentences()` 工具函数
+
+**异步 fork**：`synthesizeReplyVoice()` 在 `Promise.allSettled()` 中调度所有分句，使用 `Promise.resolve().then(...)` 异步踢开，不与 SSE token 流竞争。合成失败不影响聊天功能（`console.warn` + 优雅降级）。
+
+## 输入 / 输出
+
+### API 契约
 
 ### 用户端端点
 
@@ -225,7 +285,7 @@ updateTtsConfig(partial: Partial<{ endpoint: string; provider: string }>): Promi
 
 **响应**：同 GET。
 
-## SSE 事件
+### SSE 事件
 
 聊天 SSE 流中推送两个语音事件，定义在 `ServerMessage` 联合类型：
 
@@ -245,59 +305,9 @@ updateTtsConfig(partial: Partial<{ endpoint: string; provider: string }>): Promi
 
 全部句子合成完成后推送。前端 `useChat.ts` 将 SSE `voice_done` 转发为 `voice:done` CustomEvent（携带 `message_id` 和 `total_segments`）。
 
-## 合成 Pipeline
+## 约束
 
-```
-AI 回复完成
-  → 检查 agent.voice_enabled && voiceSettings.speakerId 存在
-  → 分句（正则 /[。！？.!?\n]/，单句最长 40 字符）
-  → fork 异步任务（不阻塞 SSE token 流）
-    → 读 TTS 全局配置 (getTtsConfig)
-    → 构建 TtsSynthesisSettings { speed, pitch }
-    → createTtsProvider(config)
-    → 逐句调 synthesizeAndSave()
-      → provider.synthesize(text, speakerId, settings) → Buffer
-      → 写 WAV 到 data/voice/{agentId}/{messageId}/seg_{i}.wav
-      → 写/更新 manifest.json
-      → SSE voice_segment
-    → 全部完成后 markVoiceComplete()
-    → SSE voice_done
-```
-
-**分句规则**：
-- 句子边界正则：`/[。！？.!?\n]/`
-- 单句长度上限：40 字符（超过则按 40 字符硬切）
-- 实现：`chat.ts` 中的 `splitSentences()` 工具函数
-
-**异步 fork**：`synthesizeReplyVoice()` 在 `Promise.allSettled()` 中调度所有分句，使用 `Promise.resolve().then(...)` 异步踢开，不与 SSE token 流竞争。合成失败不影响聊天功能（`console.warn` + 优雅降级）。
-
-## 音频文件存储
-
-```
-data/voice/
-  {agent_id}/
-    sample.wav                 # 参考音频原文件（或 sample.mp3）
-    {message_id}/
-      seg_0.wav                # 第 1 句 TTS 合成结果（32kHz 单声道 16bit WAV）
-      seg_1.wav                # 第 2 句
-      manifest.json            # 分段元信息
-```
-
-### manifest.json
-
-```json
-{
-  "total_segments": 3,
-  "texts": ["第一句原文", "第二句原文", "第三句原文"],
-  "complete": false
-}
-```
-
-- `synthesizeAndSave()` 每次写入一个 segment 时更新 manifest
-- `markVoiceComplete()` 在所有 segment 完成后将 `complete` 设为 `true`
-- `POST /api/voice/segments` 通过 manifest 重建响应
-
-## 行为约束
+### 行为约束
 
 1. **中立 Agent 不参与语音**：`voice_enabled` 对 neutral role Agent 无意义（chat.ts 中 `voiceAgent` 检查不排除 neutral，但 UI/逻辑层面应避免）
 2. **语音合成失败不影响聊天**：所有 TTS 调用包裹在 try-catch 中，失败只打 `console.warn`，不阻断 SSE 流
@@ -307,6 +317,10 @@ data/voice/
 6. **合成在 reply 写入 DB 后才触发**：保证 `message_id` 已确定
 7. **未启用声线不触发任何 TTS 流程**：`voiceEnabled && voiceSpeakerId` 双重守卫
 8. **TTS 全局配置支持热更新**：chat 请求中实时 `getTtsConfig()`，无需重启服务
+
+## 边界条件
+
+不适用：现有契约中的边界条件已并入「行为」与「约束」章节。
 
 ## 验收标准
 
@@ -321,3 +335,8 @@ data/voice/
 9. 未启用声线的 Agent 不触发任何 TTS 流程
 10. 语音合成失败时 SSE 流和聊天功能正常（优雅降级）
 11. 音频文件路径不存在越权风险（双重路径穿越防护）
+
+## 完成定义
+
+- 如何判定已完成：「验收标准」全部满足，且「架构与代码对应」中的入口文件与测试仍存在。
+- 双向对齐自检：上对齐 `docs/ARCHITECTURE.md`「核心模块」中对应职责；下对齐上述源码入口与测试。

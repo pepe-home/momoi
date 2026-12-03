@@ -1,105 +1,95 @@
 # AGENTS.md
 
-## 项目：Momoi
+自托管的 Web AI 智能体平台。Agent 修改代码前先读本文件与 `docs/ARCHITECTURE.md`，再按模块查 `docs/specs/`。
 
-自托管的 Web AI 智能体平台。用户通过 PIN 认证登录后与 AI 对话；模型按需调用技能；支持文件附件多模态交互；管理员由 `.env` 的 `ADMIN` 用户名名单指定。
+## 概述
 
-## 文档结构
+- 本项目是什么：Momoi —— 用户通过 PIN / OIDC 登录后与 AI 对话，模型可按需调用内置工具、技能与 MCP；支持文件附件、多 Agent 群聊、世界模拟、TTS 语音、微信 / QQ 渠道、多设备 SSE 同步与管理员后台。
+- 形态：pnpm monorepo（`apps/*` + `packages/*`），纯 workspace 协议，无外部编排工具。
+- 文档职责：
+  - `docs/PRD.md`：为什么做、做什么。
+  - `docs/ARCHITECTURE.md`：系统如何组织（模块 / 关系 / 数据流 / 边界）。
+  - `docs/DECISIONS.md`：关键技术 / 产品决策与备选方案。
+  - `docs/specs/module-*.md`：各模块的验收标准、约束与源码锚点。
+  - `docs/researches/`：仅在用户显式同意后，沉淀高复杂度研究。
 
-`docs/` 下的文档各司其职，互不重叠：
+## 边界与范围
 
-| 文档 | 职责 |
-|---|---|
-| `docs/PRD.md` | 为什么做、做什么（目标/场景/功能/范围） |
-| `docs/ARCHITECTURE.md` | 系统如何组织（模块/关系/数据流/边界） |
-| `docs/DECISIONS.md` | 为何选此方案、备选与权衡 |
-| `docs/specs/module-*.md` | 具体模块的表现契约、约束与验收标准 |
+- 范围内：
+  - 自托管 Web 聊天与 Agent 工作台。
+  - 内置工具、技能、MCP、多 Agent 群聊、世界模拟、生成式卡片。
+  - 文件附件与沙盒工作区、TTS 语音、微信 / QQ 渠道、OIDC、后台配置。
+  - SSE 实时同步与单实例部署。
+- 非目标（明确排除，不要主动添加）：
+  - ❌ RAG / 知识库
+  - ❌ 工作流构建器 / 可视化编辑器
+  - ❌ 移动应用
+  - ❌ 企业 SSO
+  - ❌ 实时协作
+  - ❌ 浏览器端 WebSocket 实时通信（聊天流使用 SSE；QQ 机器人的 WS 网关属于 IM 渠道集成，不在本 Non-Goal 范围）
 
-## 非目标（Non-Goals）
+## Agent 操作指南
 
-这些功能**不在本项目范围内**，Agent 不应尝试添加：
+### 如何理解本项目
 
-- ❌ RAG / 知识库
-- ❌ 工作流构建器 / 可视化编辑器
-- ❌ 移动应用
-- ❌ 企业 SSO
-- ❌ 实时协作
-- ❌ 浏览器端 WebSocket 实时通信（聊天流已迁移到 SSE；QQ 机器人的 WS 网关连接属于 IM 渠道集成，不在本 Non-Goal 范围）
+- 先读 `docs/ARCHITECTURE.md` 的「核心模块」表定位模块，再读对应 `docs/specs/module-*.md` 的验收标准。
+- 行为以源码为准；文档与源码冲突时，先确认哪一侧正确，再同步修正文档或代码，不允许两边各说各话。
+- 关键取舍先查 `docs/DECISIONS.md`，避免推翻已记录的结论。
 
-## 架构概述
+### 全局规则 / 约定
 
-pnpm monorepo（`apps/*` + `packages/*`），纯 workspace 协议，无外部编排工具。详情见 `docs/ARCHITECTURE.md`。
+- 仅做用户要求的事；未经授意不得自行扩展范围、顺手重构或做额外工作。
+- 改动前若工作区已有用户修改，先用 `git stash` 保存，不得擅自覆盖、丢弃或混入。
+- 多步骤任务在验证通过后提交一次；提交信息遵循 Conventional Commits（type / scope 用英文，描述用中文，subject ≤ 72 字符，细则写 body）。
+- 下载依赖优先使用中国境内镜像。
+- UI 通过视觉层级、空间关系、图标、颜色、状态与交互 affordance 传达信息，不滥用 subtitle / hint。
+- 使用 ssh 连接其他设备时，总是将本机 ssh 公钥加入其信任列表。
 
-- **前端**：React 19 + shadcn/ui + Vite 8，outDir → `apps/server/dist/client/`
-- **后端**：Hono 4（Node.js），SSE + REST API
-- **数据库**：SQLite（node:sqlite + Drizzle ORM，每 commit fsync）为默认；支持 PostgreSQL
-- **AI**：OpenAI 兼容 Chat Completions API + Pi Agent Core
-- **认证**：PIN（PBKDF2 哈希）+ JWT（HttpOnly Cookie 14 天滑动续期）；管理员由 `ADMIN` 环境变量名单指定
-- **共享层**：`@momoi/shared` TS 源码直引，`vp pack`（tsdown）内联到 server bundle
-
-## 项目结构
-
-pnpm monorepo：应用 (`apps/`) 与可复用包 (`packages/`)，纯 workspace 协议。
-
-| 包 | 位置 | 说明 |
-|---|---|---|
-| `@momoi/server` | `apps/server/` | Hono 后端，入口 `src/index.ts`，自包含产物 `dist/`（含 `client/`） |
-| `@momoi/web` | `apps/web/` | React 前端（Vite），产出物落在 `apps/server/dist/client/` |
-| `@momoi/shared` | `packages/shared/` | 共享类型与常量，TS 源码直引（`exports` → `./src/*.ts`，零构建） |
-
-运行时的用户数据（`data/`、`skills/`、`.env`）在仓库根目录不动。服务端通过 `REPO_ROOT` 锚定访问（向上找到 `pnpm-workspace.yaml` 标记）。
-
-## 关键目录
-
-| 路径 | 用途 |
-|---|---|
-| `apps/server/src/` | Hono 后端（入口：`index.ts`） |
-| `apps/server/src/ai/` | Pi Agent Core 适配层 + 群聊编排 + 中立 Agent + TTS + 内置上游（WorkBuddy） |
-| `apps/server/src/prompts/` | 提示词规则引擎（全部提示词文本所在：片段 / 配方 / 分层组装） |
-| `apps/server/src/tools/` | 内置工具系统 + MCP 客户端 |
-| `apps/server/src/skills/` | 技能加载和注册 |
-| `apps/server/src/middleware/` | 用户 JWT 认证中间件 + IP 速率限制 |
-| `apps/server/src/routes/` | API 路由 |
-| `apps/web/src/` | React 前端（入口：`main.tsx`） |
-| `apps/web/src/components/` | UI 组件和业务组件 |
-| `apps/web/src/hooks/` | React Hooks |
-| `apps/web/src/lib/` | API 客户端、工具函数 |
-| `apps/web/src/i18n/` | 国际化 |
-| `packages/shared/src/` | 共享类型 (`types.ts`) 和常量 (`constants.ts`, `thinking.ts`) |
-| `skills/` | 已安装的技能（运行时，根目录） |
-| `data/` | SQLite 数据库 + 对话工作区（运行时，根目录） |
-
-## 开发
+### 开发与验证
 
 ```bash
-pnpm dev          # 同时运行 Vite（5173）+ Hono（11408），tsx watch 热重载
-pnpm build        # 先构建 server（vp pack），再 web（vp build）——vp pack 的 clean 会清掉旧的 client/
+pnpm dev          # Vite（5173）+ Hono（11408），tsx watch 热重载
+pnpm build        # 先构建 server（vp pack），再 web（vp build）
 pnpm check        # 全仓 lint（vp check --no-fmt，oxlint）
 pnpm typecheck    # 全仓类型检查（tsc --noEmit）
-pnpm start        # 运行生产构建（node apps/server/dist/index.js 从仓库根运行）
-pnpm test         # 运行各包测试（server：vp test —— 提示词规则引擎单测 + 黄金快照）
+pnpm start        # 运行生产构建（node apps/server/dist/index.js）
+pnpm test         # 运行各包测试（server：提示词规则引擎单测 + 黄金快照）
 ```
 
-## 代码规范
+### 代码规范
 
-- 所有 UI 组件使用 shadcn/ui 模式（Radix + Tailwind + CVA）
-- 基础 UI 组件在 `apps/web/src/components/ui/`
-- 业务组件在 `apps/web/src/components/{chat,sidebar,settings,auth}/`
-- Hooks 在 `apps/web/src/hooks/`
-- API 客户端在 `apps/web/src/lib/api.ts`
-- 服务端路由在 `apps/server/src/routes/`
-- 共享类型在 `packages/shared/src/types.ts` —— 唯一的事实来源
+- UI 组件使用 shadcn/ui 模式（Radix + Tailwind + CVA）；基础组件在 `apps/web/src/components/ui/`。
+- 业务组件按域放在 `apps/web/src/components/{chat,sidebar,settings,auth,admin,shell,docs,memory,cards}/`。
+- React Hooks（`useChat` / `useAdminPanel` / `useDocsPanel` / `useMemoryPanel` 等）在 `apps/web/src/hooks/`。
+- API 客户端在 `apps/web/src/lib/api.ts`；服务端路由在 `apps/server/src/routes/`。
+- 共享类型以 `packages/shared/src/types.ts` 为唯一事实来源；提示词文本只在 `apps/server/src/prompts/`。
+- 敏感配置经 `settings` 表 + `.env` 双层覆盖；OIDC / WorkBuddy 凭据使用 `lib/encrypted-settings.ts` 加密落库。
+- 认证：PIN（PBKDF2）+ JWT（HttpOnly Cookie，14 天滑动续期）+ OIDC；管理员由 `ADMIN` 环境变量名单授权，复用用户 JWT。
+- 数据库：默认 SQLite（node:sqlite，单文件 `data/momoi.db`，每 commit fsync）；`DATABASE_URL` + `DATABASE_USER` + `DATABASE_SECRET` 同时存在时切换 PostgreSQL。Schema 见 `docs/ARCHITECTURE.md` 的「数据库 Schema」。
 
-## 技能契约
+### 技能契约
 
-技能是 `skills/` 下的一个目录，包含：
+技能是 `skills/` 下的一个目录，包含 `SKILL.md`：YAML 前置元数据（`name`、`description`、可选 `version`）+ Markdown 正文（摘要注入系统提示词，完整内容经 `load_skill` 按需加载）。
 
-- **`SKILL.md`** — YAML 前置元数据（`name`、`description`、可选 `version`）+ Markdown 正文（注入系统提示词）
+## 目录速查
 
-## 认证模型
-
-PIN（PBKDF2）+ JWT（HttpOnly Cookie 14 天滑动续期）+ IP 速率限制。管理员由 `ADMIN` 环境变量名单授权，复用用户 JWT。详情见 `docs/specs/module-auth.md` 与 `docs/ARCHITECTURE.md`。
-
-## 数据库
-
-SQLite（node:sqlite，单文件 `data/momoi.db`，每 commit fsync）或 PostgreSQL（`DATABASE_URL`）。表结构见 `docs/ARCHITECTURE.md` 的 Schema 章节。
+| 路径 | 职责 |
+|---|---|
+| `apps/server/src/index.ts` | 服务端入口：路由挂载、后台任务启动 |
+| `apps/server/src/routes/` | API 路由（chat / conversations / admin / files / workspaces / worlds / oidc / wechat / qq …） |
+| `apps/server/src/ai/` | Pi Agent Core 适配、群聊编排、中立 Agent、TTS、WorkBuddy 上游 |
+| `apps/server/src/prompts/` | 提示词规则引擎（片段 / 配方 / 分层组装） |
+| `apps/server/src/tools/` | 内置工具（文件 / HTTP / 文档 / 技能 / bash / 记忆 / 卡片）+ MCP 客户端 |
+| `apps/server/src/im/` | 微信轮询与 QQ WS 网关连接 |
+| `apps/server/src/skills/` | 技能加载与注册 |
+| `apps/server/src/db/` | SQLite / PostgreSQL Schema 与迁移 |
+| `apps/server/src/lib/` | 认证、配置、配额、限流、实时总线、统计、CDN 等 |
+| `apps/server/src/middleware/` | 用户 JWT 认证 + 请求闸门 |
+| `apps/web/src/` | React 前端（入口 `main.tsx`） |
+| `apps/web/src/components/` | UI 与业务组件（含 `shell/` 对话框外壳、`admin/` 管理面板） |
+| `apps/web/src/hooks/` | 聊天、面板、自动保存等 Hooks |
+| `apps/web/src/lib/` | API 客户端与工具函数 |
+| `apps/web/src/i18n/` | 中文 / 英文 / 日文文案 |
+| `packages/shared/src/` | 共享类型与常量（零构建，源码直引） |
+| `skills/` | 已安装技能（运行时，仓库根目录） |
+| `data/` | SQLite 数据库、会话沙盒、TTS 音频（运行时，仓库根目录） |

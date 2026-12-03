@@ -1,6 +1,8 @@
 # Spec — 世界模拟（World Simulation）
 
-## 概述
+## 要构建什么
+
+### 概述
 
 世界模拟是纯文本群聊的变体（`conversations.type = 'world'`）：用户以「世界叙事者」身份描述变动，一群 Agent 作为世界中的存在回应。世界不需要额外描述——Agent 的人设就是身份，法则就是约束，**状态就是事实**。
 
@@ -23,7 +25,9 @@
 - **编辑定义 = 全量替换 + 就地持久对账**：新增属性全员补默认；删除属性随成员行重建丢弃；**改名 = 删 + 建、值重置**（无稳定 attr id，spec 显式写明）；非成员的历史值保留在存储中（重新加回即恢复，读取时过滤）。
 - **变更双轨**：角色 Agent 经 `update_state` 工具即时修改（自己 / 他人均可，绝对新值）；轮末由中立 Agent 以「世界裁决者」身份复核补结算（可修正与叙事明显不符的夸张改动）。两侧均对 no-op（新值 == 当前值）静默跳过。
 
-## 涉及文件
+## 架构与代码对应
+
+### 涉及文件
 
 | 文件 | 职责 |
 |---|---|
@@ -41,7 +45,38 @@
 | `apps/web/src/hooks/useChat.ts` / `useGroupChat.ts` | 草稿链路（world_states）、`realtime:world_state` 刷新 |
 | `packages/shared/src/types.ts` | `WorldStateDef` / `WorldStateValues` / `WorldStateRuntime` / `WorldStateRow` / `WorldStatePromptView` / `WorldInfo` |
 
-## 接口契约
+### 数据库 Schema
+
+worlds 表（与 conversations 1:1）：
+
+| 列 | 说明 |
+|---|---|
+| `laws` TEXT NOT NULL DEFAULT '' | 世界法则（每轮注入系统提示） |
+| `states` TEXT（可空） | JSON `WorldStateDef[]`（状态定义）；NULL / 缺省 = 无状态 |
+| `state_values` TEXT（可空） | JSON `{agentId: {属性名: 值}}`（当前值）；NULL / 缺省 = 全默认 |
+| `created_at` / `updated_at` INTEGER | Unix epoch（秒） |
+
+迁移：`db/ddl.ts`（新库）+ `db/sqlite.ts` 幂等 ALTER（**无 DEFAULT**，旧库 NULL 由 lib 统一
+容错，跟随 `conversations.stats` 先例）+ `db/pg.ts` `ADD COLUMN IF NOT EXISTS` + 两侧 drizzle
+schema 同步。
+
+**约束**：属性 ≤12 个；属性名 ≤20 字且唯一、不含「|」与换行；描述 ≤100 字（不含换行）；
+默认值与值 ≤60 字符、单行、不含「|」。
+
+### 相关
+
+- 决策记录：`docs/DECISIONS.md` D60
+- 卡片协议：`docs/specs/module-intelligent-ui.md`（〈引擎合成卡（第二来源）〉）
+- 提示词配方：`docs/specs/module-prompt-engine.md`
+- 工具面：`docs/specs/module-tool-system.md`（update_state）
+
+## 行为
+
+世界创建时写入法则与状态定义；每轮对话把法则与当前状态注入系统提示，角色可经 `update_state` 即时修改状态，轮末由中立 Agent 复核补结算，变更以 `state` 卡呈现。具体接口见「输入 / 输出」，状态约束见「约束」。
+
+## 输入 / 输出
+
+### 接口契约
 
 ### POST /api/worlds（创建）
 
@@ -101,25 +136,9 @@ SSE `error`（`WORLD_STATES_INVALID`）终止——不创建出半成品世界�
   （`detail.conversation_id`；气泡未命中时同样派发）；`useGroupChat` 监听并**去抖 600ms**
   重拉 `GET /api/worlds/:id` 刷新 `worldInfo`（状态面板 / 编辑器的数据源）
 
-## 数据库 Schema
+## 约束
 
-worlds 表（与 conversations 1:1）：
-
-| 列 | 说明 |
-|---|---|
-| `laws` TEXT NOT NULL DEFAULT '' | 世界法则（每轮注入系统提示） |
-| `states` TEXT（可空） | JSON `WorldStateDef[]`（状态定义）；NULL / 缺省 = 无状态 |
-| `state_values` TEXT（可空） | JSON `{agentId: {属性名: 值}}`（当前值）；NULL / 缺省 = 全默认 |
-| `created_at` / `updated_at` INTEGER | Unix epoch（秒） |
-
-迁移：`db/ddl.ts`（新库）+ `db/sqlite.ts` 幂等 ALTER（**无 DEFAULT**，旧库 NULL 由 lib 统一
-容错，跟随 `conversations.stats` 先例）+ `db/pg.ts` `ADD COLUMN IF NOT EXISTS` + 两侧 drizzle
-schema 同步。
-
-**约束**：属性 ≤12 个；属性名 ≤20 字且唯一、不含「|」与换行；描述 ≤100 字（不含换行）；
-默认值与值 ≤60 字符、单行、不含「|」。
-
-## 行为约束
+### 行为约束
 
 1. **默认无状态 = 零行为变化**：无 states 时 `chat/world-state` 片段不注入、update_state
    不注入、结算直接返回——提示词与既有行为逐字不变。
@@ -144,6 +163,10 @@ schema 同步。
 10. **编辑界面草稿保护**：「编辑世界」对话框仅在打开瞬间对齐服务端值，打开期间的状态卡
    刷新（worldInfo 更新）不清掉正在编辑的草稿。
 
+## 边界条件
+
+不适用：现有契约中的边界条件已并入「行为」与「约束」章节。
+
 ## 验收标准
 
 1. 创建带状态的世界 → 系统提示注入属性定义 + 全员默认值；未定义状态的世界零变化
@@ -157,9 +180,7 @@ schema 同步。
    + golden（`world-with-states`、`neutral.world-state.*`）+ `scripts/test-world-state-e2e.ts`
    （内存级 E2E，19 断言）
 
-## 相关
+## 完成定义
 
-- 决策记录：`docs/DECISIONS.md` D60
-- 卡片协议：`docs/specs/module-intelligent-ui.md`（〈引擎合成卡（第二来源）〉）
-- 提示词配方：`docs/specs/module-prompt-engine.md`
-- 工具面：`docs/specs/module-tool-system.md`（update_state）
+- 如何判定已完成：「验收标准」全部满足，且「架构与代码对应」中的入口文件与测试仍存在。
+- 双向对齐自检：上对齐 `docs/ARCHITECTURE.md`「核心模块」中对应职责；下对齐上述源码入口与测试。

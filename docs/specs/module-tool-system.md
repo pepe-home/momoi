@@ -1,6 +1,8 @@
 # Spec — 内置工具系统（Built-in Tool System）
 
-## 概述
+## 要构建什么
+
+### 概述
 
 工具系统为 Momoi 提供基础操作能力（文件读写、网络请求、文档处理、技能加载、bash 命令执行），使 AI 能够执行具体任务而不仅仅是生成文本。工具作为 Agent 的**基础能力**内建，与插件系统（已移除）完全解耦。
 
@@ -8,7 +10,9 @@
 
 **边界说明**：`SandboxFS` 约束的是**路径**（读写/列目录必须相对工作区根）；`bash` 工具只把 **cwd** 锁在沙盒内，子进程仍继承宿主环境，故敏感环境变量需单独剔除（见「Bash 工具安全」）。沙盒**不是**权限隔离，命令仍可在运行时访问宿主文件系统。
 
-## 设计决策
+## 架构与代码对应
+
+### 设计决策
 
 ### D-T01：为什么工具是内置的而不是插件
 
@@ -117,7 +121,7 @@
 
 **当前状态（D21）**：并行批执行逻辑已由 Pi Agent Core（`@earendil-works/pi-agent-core`）的 `runAgentLoop` 内置实现。`pi-adapter.ts` 配置 `toolExecution: 'parallel'` 即可启用。原有 `loop.ts` 中的手动管理代码已移除。
 
-## 涉及文件
+### 涉及文件
 
 | 文件 | 职责 |
 |---|---|
@@ -134,12 +138,12 @@
 | `apps/server/src/tools/group-mention-tool.ts` | @mention 工具：`at_mention`（Agent 间点名调用） |
 | `apps/server/src/tools/world-state-tool.ts` | 世界状态工具：`update_state`（仅世界会话且已定义状态时动态注入；状态读写经 `lib/world-state.ts`，详见 [module-world.md](./module-world.md)） |
 | `apps/server/src/tools/mcp-client.ts` | MCP 客户端：HTTP+SSE 连接外部 MCP 服务器，动态注入工具 |
-| `apps/server/src/tools/index.ts` | 统一导出 |
+| `apps/server/src/tools/registry.ts` | 统一导出 |
 | `apps/server/src/ai/tools.ts` | 调用 `getToolDefinitions()` 聚合工具定义 |
 | `apps/server/src/ai/pi-adapter.ts` | Pi Agent 适配层：工具适配 + 循环入口 + 事件映射 |
-| `apps/server/src/routes/workspace.ts` | 工作区文件下载路由（需认证） |
+| `apps/server/src/routes/files.ts` | 工作区文件下载路由（需认证） |
 
-## 数据模型
+### 数据模型
 
 ### ToolModule
 
@@ -220,7 +224,18 @@ export class SandboxFS {
 }
 ```
 
-## 工具清单
+### 外部依赖
+
+- **文件工具**：Node.js `fs/promises`、`path`
+- **HTTP 工具**：Node.js `fetch`、`dns/promises`
+- **文档读取**：`mammoth`（DOCX）、`word-extractor`（DOC）、`adm-zip`（PPTX）、`xlsx`（XLSX/XLS）、`pdf-parse`（PDF）
+- **文档生成**：`docx`（DOCX）、`pptxgenjs`（PPTX）、`exceljs`（XLSX）
+- **沙盒**：无外部依赖，纯 Node.js `fs` + 路径验证
+- **Bash 工具**：无外部依赖，纯 Node.js `child_process.spawn`
+
+## 行为
+
+### 工具清单
 
 ### 1. 文件工具（`file-tools.ts`）
 
@@ -568,7 +583,7 @@ export class SandboxFS {
 
 > 完整契约（与轮末结算的双轨语义、卡片形态、UI 呈现）见 [module-world.md](./module-world.md)。
 
-## 工作区生命周期
+### 工作区生命周期
 
 ### 创建
 
@@ -588,63 +603,7 @@ export class SandboxFS {
 - **配置**：环境变量 `WORKSPACE_MAX_BYTES`、`WORKSPACE_MAX_FILES`、`WORKSPACE_MAX_FILE_BYTES`
 - **超限行为**：`writeFile` 抛出对应错误，工具返回失败
 
-## 沙盒安全边界
-
-### 路径验证
-
-所有路径操作必须经过 `SandboxFS.resolve()`：
-
-```typescript
-resolve(safePath: string): string {
-  if (path.isAbsolute(safePath)) {
-    throw new Error('Absolute paths not allowed')
-  }
-  
-  const basename = path.basename(safePath).toUpperCase().split('.')[0]
-  if (RESERVED_NAMES.has(basename)) {
-    throw new Error(`Reserved filename blocked: ${safePath}`)
-  }
-  
-  const resolved = path.resolve(this.root, safePath)
-  
-  if (resolved !== this.root && !resolved.startsWith(this.root + path.sep)) {
-    throw new Error(`Path traversal blocked: ${safePath}`)
-  }
-  
-  return resolved
-}
-```
-
-### 符号链接拒绝
-
-- 读写操作前通过 `lstat` 检查
-- 拒绝符号链接（防止指向沙盒外的路径）
-
-### SSRF 防护
-
-HTTP 工具在发起请求前：
-1. 解析目标域名到 IP 地址
-2. 检查 IP 是否属于私有地址段：
-   - `10.0.0.0/8`（A 类私有）
-   - `172.16.0.0/12`（B 类私有）
-   - `192.168.0.0/16`（C 类私有）
-   - `127.0.0.0/8`（环回）
-   - `169.254.0.0/16`（链路本地，云元数据服务）
-   - `0.0.0.0/8`（当前网络）
-   - `224.0.0.0/4`（多播）
-   - `240.0.0.0/4`（保留）
-   - IPv6: `::1`（环回）、`fc00::/7`（唯一本地）、`fe80::/10`（链路本地）、`ff00::/8`（多播）
-3. 命中则拒绝请求，返回 `SSRF blocked: private IP address`
-
-### Bash 工具安全
-
-- cwd 锁定在沙盒内，通过 `workspace.resolve()` + `stat().isDirectory()` 验证
-- 破坏性命令黑名单（子串匹配，大小写不敏感）
-- 超时强杀（SIGTERM → 1s 后 SIGKILL）
-- 输出截断（30K 字符）
-- **环境变量脱敏**：子进程 env 由 `scrubEnv()` 构造——剔除精确名单（`ADMIN`）与通用规则命中项（名称含 `_API_KEY`/`_APIKEY`/`_TOKEN`/`_SECRET`/`PASSWORD`/`PASSWD`/`CREDENTIAL`，大写匹配），其余变量照常继承。新增密钥命名遵循通用规则即可自动生效；特例加入 `BLOCKED_ENV_VARS`
-
-## AI 循环防护机制（D21 更新）
+### AI 循环防护机制（D21 更新）
 
 多轮工具调用循环现由 Pi Agent Core（`@earendil-works/pi-agent-core`）的 `runAgentLoop` 内置管理。以下代码级防护已在 Pi 迁移中移除，改为系统提示词硬性规则：
 
@@ -655,54 +614,7 @@ HTTP 工具在发起请求前：
 - **write_file 软提醒**：已移除，由提示词中的「克制文件写入」约束替代
 - **统一收口**：Pi Agent Core 保证每条路径都有终态事件
 
-## API 端点
-
-### GET /api/files/:conversationId/file/:filepath
-
-下载工作区内的文件（需认证）。
-
-**认证**：需用户 JWT（`userAuthMiddleware`）。
-
-**参数**：
-- `:conversationId` (path): 对话 ID
-- `:filepath` (path): 工作区内的相对路径（URL 编码）
-
-**行为**：
-1. 验证对话所有权（`user_id === currentUser`）
-2. 构造 `SandboxFS` 实例
-3. 读取文件
-4. 返回文件流，`Content-Disposition: attachment; filename*=UTF-8''{原始名}`
-
-**错误**：
-- 对话不存在或无权限 → `404`
-- 文件不存在 → `404`
-- 路径穿越 → `400`
-
-**缓存**：`Cache-Control: private, max-age=3600`（1 小时，因为工作区内容可能变化）
-
-### POST /api/chat/:id/answer
-
-用户回答 `ask_user` 工具提问（需认证）。
-
-**认证**：需用户 JWT（`userAuthMiddleware`）。
-
-**参数**（JSON Body）：
-- `questionId` (string, required): 问题的 UUID
-- `answer` (string, required): 用户的自由文本回答
-- `selectedOptions` (string[], optional): 用户选择的预设选项标签列表
-
-**行为**：
-1. 验证对话所有权
-2. 调用 `resolveQuestion(questionId, answer, selectedOptions)`
-3. `resolveQuestion` 从全局 `questionMap` 中取出挂起的 Promise，清除超时，resolve
-4. Agent 循环中的 `Promise.all` 收到结果，LLM 从中断处继续
-
-**错误**：
-- 对话不存在或无权限 → `404`
-- `questionId` 不在 `questionMap` 中（已过期/已完成/不存在）→ `404 Question not found or already answered`
-- 缺少 `questionId` 或 `answer` → `400`
-
-## 前端集成
+### 前端集成
 
 ### SSE 事件
 
@@ -776,6 +688,145 @@ HTTP 工具在发起请求前：
 3. 接收文件流
 4. 触发浏览器下载（`Blob` + `createObjectURL`）
 
+## 输入 / 输出
+
+### API 端点
+
+### GET /api/files/:conversationId/file/:filepath
+
+下载工作区内的文件（需认证）。
+
+**认证**：需用户 JWT（`userAuthMiddleware`）。
+
+**参数**：
+- `:conversationId` (path): 对话 ID
+- `:filepath` (path): 工作区内的相对路径（URL 编码）
+
+**行为**：
+1. 验证对话所有权（`user_id === currentUser`）
+2. 构造 `SandboxFS` 实例
+3. 读取文件
+4. 返回文件流，`Content-Disposition: attachment; filename*=UTF-8''{原始名}`
+
+**错误**：
+- 对话不存在或无权限 → `404`
+- 文件不存在 → `404`
+- 路径穿越 → `400`
+
+**缓存**：`Cache-Control: private, max-age=3600`（1 小时，因为工作区内容可能变化）
+
+### POST /api/chat/:id/answer
+
+用户回答 `ask_user` 工具提问（需认证）。
+
+**认证**：需用户 JWT（`userAuthMiddleware`）。
+
+**参数**（JSON Body）：
+- `questionId` (string, required): 问题的 UUID
+- `answer` (string, required): 用户的自由文本回答
+- `selectedOptions` (string[], optional): 用户选择的预设选项标签列表
+
+**行为**：
+1. 验证对话所有权
+2. 调用 `resolveQuestion(questionId, answer, selectedOptions)`
+3. `resolveQuestion` 从全局 `questionMap` 中取出挂起的 Promise，清除超时，resolve
+4. Agent 循环中的 `Promise.all` 收到结果，LLM 从中断处继续
+
+**错误**：
+- 对话不存在或无权限 → `404`
+- `questionId` 不在 `questionMap` 中（已过期/已完成/不存在）→ `404 Question not found or already answered`
+- 缺少 `questionId` 或 `answer` → `400`
+
+## 约束
+
+### 沙盒安全边界
+
+### 路径验证
+
+所有路径操作必须经过 `SandboxFS.resolve()`：
+
+```typescript
+resolve(safePath: string): string {
+  if (path.isAbsolute(safePath)) {
+    throw new Error('Absolute paths not allowed')
+  }
+
+  const basename = path.basename(safePath).toUpperCase().split('.')[0]
+  if (RESERVED_NAMES.has(basename)) {
+    throw new Error(`Reserved filename blocked: ${safePath}`)
+  }
+
+  const resolved = path.resolve(this.root, safePath)
+
+  if (resolved !== this.root && !resolved.startsWith(this.root + path.sep)) {
+    throw new Error(`Path traversal blocked: ${safePath}`)
+  }
+
+  return resolved
+}
+```
+
+### 符号链接拒绝
+
+- 读写操作前通过 `lstat` 检查
+- 拒绝符号链接（防止指向沙盒外的路径）
+
+### SSRF 防护
+
+HTTP 工具在发起请求前：
+1. 解析目标域名到 IP 地址
+2. 检查 IP 是否属于私有地址段：
+   - `10.0.0.0/8`（A 类私有）
+   - `172.16.0.0/12`（B 类私有）
+   - `192.168.0.0/16`（C 类私有）
+   - `127.0.0.0/8`（环回）
+   - `169.254.0.0/16`（链路本地，云元数据服务）
+   - `0.0.0.0/8`（当前网络）
+   - `224.0.0.0/4`（多播）
+   - `240.0.0.0/4`（保留）
+   - IPv6: `::1`（环回）、`fc00::/7`（唯一本地）、`fe80::/10`（链路本地）、`ff00::/8`（多播）
+3. 命中则拒绝请求，返回 `SSRF blocked: private IP address`
+
+### Bash 工具安全
+
+- cwd 锁定在沙盒内，通过 `workspace.resolve()` + `stat().isDirectory()` 验证
+- 破坏性命令黑名单（子串匹配，大小写不敏感）
+- 超时强杀（SIGTERM → 1s 后 SIGKILL）
+- 输出截断（30K 字符）
+- **环境变量脱敏**：子进程 env 由 `scrubEnv()` 构造——剔除精确名单（`ADMIN`）与通用规则命中项（名称含 `_API_KEY`/`_APIKEY`/`_TOKEN`/`_SECRET`/`PASSWORD`/`PASSWD`/`CREDENTIAL`，大写匹配），其余变量照常继承。新增密钥命名遵循通用规则即可自动生效；特例加入 `BLOCKED_ENV_VARS`
+
+## 边界条件
+
+### 未来扩展
+
+### 代码执行工具
+
+**现状**：bash 工具已提供基础 shell 执行能力。
+
+**挑战**：
+- 需要进程级隔离（Docker 容器或 WASM）
+- 需要资源限制（CPU 时间、内存、网络）
+- 需要支持多语言（Python、JavaScript、Shell）——bash 工具已覆盖 Shell
+
+**建议**：如需更严格的多语言隔离，作为插件实现。
+
+### 数据库查询工具
+
+**现状**：未实现。
+
+**挑战**：
+- 需要沙盒化数据库（独立 SQLite 实例）
+- 需要 SQL 注入防护
+- 需要结果集大小限制
+
+**建议**：作为插件实现，或提供只读查询接口。
+
+### 工具权限控制
+
+**现状**：所有工具对所有用户开放。
+
+**未来**：管理员可以配置哪些用户/角色可以使用哪些工具。
+
 ## 验收标准
 
 ### 功能验收
@@ -839,41 +890,7 @@ HTTP 工具在发起请求前：
 41. ✅ `save_memory` 在内容为空 / 超长 / Agent 身份缺失时返回错误且不写库
 42. ✅ 中立 Agent 的工具列表中不含 `save_memory`
 
-## 外部依赖
+## 完成定义
 
-- **文件工具**：Node.js `fs/promises`、`path`
-- **HTTP 工具**：Node.js `fetch`、`dns/promises`
-- **文档读取**：`mammoth`（DOCX）、`word-extractor`（DOC）、`adm-zip`（PPTX）、`xlsx`（XLSX/XLS）、`pdf-parse`（PDF）
-- **文档生成**：`docx`（DOCX）、`pptxgenjs`（PPTX）、`exceljs`（XLSX）
-- **沙盒**：无外部依赖，纯 Node.js `fs` + 路径验证
-- **Bash 工具**：无外部依赖，纯 Node.js `child_process.spawn`
-
-## 未来扩展
-
-### 代码执行工具
-
-**现状**：bash 工具已提供基础 shell 执行能力。
-
-**挑战**：
-- 需要进程级隔离（Docker 容器或 WASM）
-- 需要资源限制（CPU 时间、内存、网络）
-- 需要支持多语言（Python、JavaScript、Shell）——bash 工具已覆盖 Shell
-
-**建议**：如需更严格的多语言隔离，作为插件实现。
-
-### 数据库查询工具
-
-**现状**：未实现。
-
-**挑战**：
-- 需要沙盒化数据库（独立 SQLite 实例）
-- 需要 SQL 注入防护
-- 需要结果集大小限制
-
-**建议**：作为插件实现，或提供只读查询接口。
-
-### 工具权限控制
-
-**现状**：所有工具对所有用户开放。
-
-**未来**：管理员可以配置哪些用户/角色可以使用哪些工具。
+- 如何判定已完成：「验收标准」全部满足，且「架构与代码对应」中的入口文件与测试仍存在。
+- 双向对齐自检：上对齐 `docs/ARCHITECTURE.md`「核心模块」中对应职责；下对齐上述源码入口与测试。

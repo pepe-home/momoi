@@ -1,10 +1,14 @@
 # Spec — 群聊系统（Group Chat）
 
-## 概述
+## 要构建什么
+
+### 概述
 
 群聊系统支持多个 Agent 在同一对话中依次回复，模拟真实群聊体验。Agent 间可通过 `@mention` 工具点名对话。每轮开始前，中立 Agent 会裁决本轮参与成员（已退场或不懂当前话题者可暂不发言，用户点名者强制参与）。无限演算模式（同样适用于个体聊天）开启后，中立 Agent 自动生成追问实现持续对话。
 
-## 涉及文件
+## 架构与代码对应
+
+### 涉及文件
 
 | 文件 | 职责 |
 |---|---|
@@ -20,7 +24,7 @@
 | `apps/web/src/components/chat/MessageBubble.tsx` | 消息气泡（群聊中显示 Agent 头像和名字） |
 | `apps/web/src/lib/api.ts` | 客户端 API 封装（`createGroupConversation`、`addGroupAgent`、`removeGroupAgent`） |
 
-## 数据模型
+### 数据模型
 
 ### 对话类型
 
@@ -60,7 +64,9 @@ interface MentionSignal {
 const infiniteState = new Map<string, { enabled: boolean; messageCount: number }>()
 ```
 
-## 群聊编排流程
+## 行为
+
+### 群聊编排流程
 
 ```
 用户发消息 → POST /api/chat (conversation_type: 'group', agent_ids: [...])
@@ -130,7 +136,7 @@ const infiniteState = new Map<string, { enabled: boolean; messageCount: number }
       └─ 关闭时发送 SSE: infinite_mode_off
 ```
 
-## 上下文格式化（prepareGroupHistory）
+### 上下文格式化（prepareGroupHistory）
 
 **问题**：模型会把 `assistant` 角色的消息当作「自己说过的话」，导致后续 Agent 复述/延续他人内容。
 
@@ -146,7 +152,7 @@ const infiniteState = new Map<string, { enabled: boolean; messageCount: number }
 - `chat.ts` 的 `history` 和 `reloadHistory` 均保留 `agent_id` 字段
 - 无限模式的中立 Agent 追问上下文显示 Agent 名字而非 UUID
 
-## 中立 Agent 发言调度
+### 中立 Agent 发言调度
 
 每轮群聊开始前，中立 Agent（`NEUTRAL_AGENT_ID`）基于上下文裁决「本轮哪些成员不需要参与回复」，让已退场（睡下 / 离开 / 拒绝）或明确表示不懂当前话题的成员暂不发言。
 
@@ -165,7 +171,7 @@ const infiniteState = new Map<string, { enabled: boolean; messageCount: number }
 
 **静默**：不产生任何 SSE 事件与客户端 UI 变化，仅服务端日志（`Group chat: orchestration skipped ...`）。
 
-## 系统提示词（群组规则）
+### 系统提示词（群组规则）
 
 `chat/group-rules` 片段（`chat.system` 配方，`prompts/fragments/chat.ts`）在 `isGroup=true`（且非 QQ 群聊、非世界模拟）时追加以下规则：
 
@@ -183,7 +189,7 @@ const infiniteState = new Map<string, { enabled: boolean; messageCount: number }
 - 每次对话最多使用一次 at_mention。
 ```
 
-## @mention 工具
+### @mention 工具
 
 群聊中 Agent 可调用 `at_mention` 工具点名其他 Agent。
 
@@ -205,7 +211,7 @@ const infiniteState = new Map<string, { enabled: boolean; messageCount: number }
 
 **注册方式**：`pi-adapter.ts` 的 `createToolAdapter` 在 `toolCtx.mentionSignal` 存在时动态添加 `at_mention` 工具（非静态模块注册，因为 `MentionSignal` 是运行时创建的引用对象）。
 
-## 无限演算模式
+### 无限演算模式
 
 个体聊天或群聊中均可开启，每轮 Agent 回复完毕后，中立 Agent 自动生成追问，以用户口吻触发下一轮对话。
 
@@ -243,7 +249,35 @@ const infiniteState = new Map<string, { enabled: boolean; messageCount: number }
 
 无限模式下（单聊与群聊）不生成 suggestions，追问由中立 Agent 的 follow_up 负责。
 
-## SSE 事件流
+### 客户端状态管理（useGroupChat.ts）
+
+### 状态
+
+| 状态 | 说明 |
+|---|---|
+| `groupAgents` | 当前群聊的 Agent 列表（`{ id, name, avatar }[]`） |
+| `isGroupMode` | 当前对话是否为群聊模式 |
+| `allAgents` | 所有可用 Agent（加载于 mount） |
+
+### 方法
+
+| 方法 | 说明 |
+|---|---|
+| `selectConversation(id)` | 预取对话详情判断群聊模式，再加载消息 |
+| `createGroupConversation(agentIds)` | 创建群聊对话，设置 hash，刷新侧边栏 |
+| `addAgentToGroup(agentId)` | 调用 API 添加 Agent，更新本地状态 |
+| `removeAgentFromGroup(agentId)` | 调用 API 移除 Agent，更新本地状态 |
+| `sendGroupMessage(text, thinkingMode, attachments?, infiniteMode?)` | 发送群聊消息（聚合 `groupAgents` 的 ID 数组） |
+
+### 与 useChat 的关系
+
+`useGroupChat` 组合 `useChat`（通过 `...chat` spread），群聊消息最终通过 `chat.sendMessage` 发送，传递 `groupMode: true`、`groupAgentIds`、`infiniteMode` 参数。
+
+群聊模式下 `sendMessage` 不创建 assistant 占位气泡（`groupMode ? [] : [assistantMsg]`），由 `agent_start` SSE 事件动态创建各 Agent 的气泡。
+
+## 输入 / 输出
+
+### SSE 事件流
 
 群聊模式下的完整事件序列：
 
@@ -277,7 +311,7 @@ conversation_id { id }
 
 **气泡渲染**：`MessageBubble` 在非用户消息且 `agentName` 存在时，显示 Agent 名字标签和头像（`agentAvatar` 优先，否则默认 Bot 图标）。
 
-## API 端点
+### API 端点
 
 ### POST /api/chat (群聊模式)
 
@@ -358,7 +392,9 @@ conversation_id { id }
 
 列表接口中群聊对话返回 `agent_count` 字段（不含中立 Agent）。
 
-## 行为约束
+## 约束
+
+### 行为约束
 
 1. **Agent 回复顺序**：第一个 Agent 保持原位，其余随机打乱（`shuffleArray`），每轮不同
 2. **上下文格式化**：前序 Agent 回复以 user 角色 + `[名字]: 内容` 注入后续上下文（防止复述/照抄）
@@ -378,31 +414,9 @@ conversation_id { id }
 16. **发言调度静默**：不产生 SSE 事件与客户端 UI 变化，仅服务端日志
 17. **缺席记忆为内存态**：`Map<conversationId, { at, skips }>`，TTL 10 分钟、上限 200 会话，重启失效
 
-## 客户端状态管理（useGroupChat.ts）
+## 边界条件
 
-### 状态
-
-| 状态 | 说明 |
-|---|---|
-| `groupAgents` | 当前群聊的 Agent 列表（`{ id, name, avatar }[]`） |
-| `isGroupMode` | 当前对话是否为群聊模式 |
-| `allAgents` | 所有可用 Agent（加载于 mount） |
-
-### 方法
-
-| 方法 | 说明 |
-|---|---|
-| `selectConversation(id)` | 预取对话详情判断群聊模式，再加载消息 |
-| `createGroupConversation(agentIds)` | 创建群聊对话，设置 hash，刷新侧边栏 |
-| `addAgentToGroup(agentId)` | 调用 API 添加 Agent，更新本地状态 |
-| `removeAgentFromGroup(agentId)` | 调用 API 移除 Agent，更新本地状态 |
-| `sendGroupMessage(text, thinkingMode, attachments?, infiniteMode?)` | 发送群聊消息（聚合 `groupAgents` 的 ID 数组） |
-
-### 与 useChat 的关系
-
-`useGroupChat` 组合 `useChat`（通过 `...chat` spread），群聊消息最终通过 `chat.sendMessage` 发送，传递 `groupMode: true`、`groupAgentIds`、`infiniteMode` 参数。
-
-群聊模式下 `sendMessage` 不创建 assistant 占位气泡（`groupMode ? [] : [assistantMsg]`），由 `agent_start` SSE 事件动态创建各 Agent 的气泡。
+不适用：现有契约中的边界条件已并入「行为」与「约束」章节。
 
 ## 验收标准
 
@@ -419,3 +433,8 @@ conversation_id { id }
 11. 已声明退场 / 不懂当前话题的成员在后续轮次被跳过；用户 @ 后立即回归
 12. 发言调度失败 / 超时 / 全员被跳过 → 全员参与（失败开放），不出现未捕获异常
 13. 群聊发言调度不产生任何 SSE 事件与客户端 UI 变化
+
+## 完成定义
+
+- 如何判定已完成：「验收标准」全部满足，且「架构与代码对应」中的入口文件与测试仍存在。
+- 双向对齐自检：上对齐 `docs/ARCHITECTURE.md`「核心模块」中对应职责；下对齐上述源码入口与测试。

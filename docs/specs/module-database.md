@@ -1,6 +1,8 @@
 # Spec — 数据库与数据层（Database & Data Layer）
 
-## 概述
+## 要构建什么
+
+### 概述
 
 数据层支持两种模式：
 
@@ -9,7 +11,9 @@
 
 所有对话历史、配置、PIN 哈希、Agent 信息、用户账号、OIDC 绑定、微信绑定、MCP 服务器配置等均持久化存储。迁移策略采用 `CREATE TABLE IF NOT EXISTS` 建表 + `ALTER TABLE ADD COLUMN`（try/catch 安全）做增量列迁移，不引入外部迁移工具。
 
-## 涉及文件
+## 架构与代码对应
+
+### 涉及文件
 
 | 文件 | 职责 |
 |---|---|
@@ -21,7 +25,7 @@
 | `apps/server/src/db/schema.pg.ts` | Drizzle ORM PostgreSQL 表定义（15 张表） |
 | `apps/server/src/routes/*.ts` | 各路由通过 `db` 查询数据 |
 
-## 数据库位置与初始化
+### 数据库位置与初始化
 
 ### 本地 SQLite 模式
 
@@ -61,7 +65,7 @@ db.$client.exec('PRAGMA busy_timeout = 5000')
 
 > 注意：PostgreSQL 驱动需手动安装 `pnpm add pg`，不内置在依赖中。
 
-## 表结构
+### 表结构
 
 ### conversations — 对话
 
@@ -201,7 +205,7 @@ db.$client.exec('PRAGMA busy_timeout = 5000')
 | `enabled` | INTEGER (SQLite) / BOOLEAN (PG) | NOT NULL, DEFAULT 1 / TRUE | 是否启用 |
 | `created_at` | INTEGER | NOT NULL, DEFAULT (unixepoch()) | 创建时间 Unix epoch 秒 |
 
-## Drizzle Schema 定义
+### Drizzle Schema 定义
 
 ```typescript
 // ---- SQLite (schema.sqlite.ts) ----
@@ -304,7 +308,7 @@ PostgreSQL 版本（`schema.pg.ts`）与上面对应，差异点：
 - `integer(..., { mode: 'boolean' })` → `boolean(...)`
 - Drizzle 类型从 `sqliteTable` → `pgTable`
 
-## 迁移策略
+### 迁移策略
 
 **设计原则**：零外部迁移工具。DDL 全部写在 `db/ddl.ts`（SQLite）或 `db/pg.ts` 内联（PG），`CREATE TABLE IF NOT EXISTS` 建表 + `ALTER TABLE ADD COLUMN`（try/catch 容忍已存在列）做增量列迁移。
 
@@ -350,7 +354,19 @@ PostgreSQL 版本（`schema.pg.ts`）与上面对应，差异点：
 
 PostgreSQL 侧使用 `ADD COLUMN IF NOT EXISTS`，相同列定义但类型为 `BOOLEAN` / `TEXT`。
 
-## 查询模式
+### 外部依赖
+
+| 包 | 说明 |
+|---|---|
+| `node:sqlite` | Node 内置 SQLite 绑定（Node ≥ 22.5；本地模式引擎，无第三方依赖） |
+| `@homurajs/db` | `createSqliteDb`（node:sqlite 的 drizzle 封装）；精确锁 `26.10.14` |
+| `drizzle-orm` + `drizzle-orm/node-sqlite` | TypeScript ORM（SQLite 方言）；精确锁 `1.0.0-rc.4`（node-sqlite 适配器仅自此版本存在，须与 @homurajs/db 硬依赖同版本以去重为单一实例） |
+| `pg` + `drizzle-orm/node-postgres` | PostgreSQL 驱动 + ORM 方言（远程模式可选，需手动安装） |
+| `drizzle-kit`（devDependency） | 仅用于生成类型定义，不用于迁移；随 drizzle-orm 锁 `1.0.0-rc.4` |
+
+## 行为
+
+### 查询模式
 
 ### 用户隔离（认证 ≠ 授权）
 
@@ -424,7 +440,7 @@ const msg = {
 | `user_oidc_bindings` | `user_id` |
 | `wechat_bindings` | `user_id` |
 
-## 工作区清理
+### 工作区清理
 
 删除对话时不再清理工作区目录（软删除保留数据）：
 
@@ -436,15 +452,17 @@ await db.update(conversations)
   .run()
 ```
 
-## 外部依赖
+## 输入 / 输出
 
-| 包 | 说明 |
-|---|---|
-| `node:sqlite` | Node 内置 SQLite 绑定（Node ≥ 22.5；本地模式引擎，无第三方依赖） |
-| `@homurajs/db` | `createSqliteDb`（node:sqlite 的 drizzle 封装）；精确锁 `26.10.14` |
-| `drizzle-orm` + `drizzle-orm/node-sqlite` | TypeScript ORM（SQLite 方言）；精确锁 `1.0.0-rc.4`（node-sqlite 适配器仅自此版本存在，须与 @homurajs/db 硬依赖同版本以去重为单一实例） |
-| `pg` + `drizzle-orm/node-postgres` | PostgreSQL 驱动 + ORM 方言（远程模式可选，需手动安装） |
-| `drizzle-kit`（devDependency） | 仅用于生成类型定义，不用于迁移；随 drizzle-orm 锁 `1.0.0-rc.4` |
+不适用：本模块没有独立的输入输出契约。
+
+## 约束
+
+不适用：约束已并入「行为」。
+
+## 边界条件
+
+不适用：现有契约中的边界条件已并入「行为」与「约束」章节。
 
 ## 验收标准
 
@@ -459,3 +477,8 @@ await db.update(conversations)
 9. 旧 SQLite 数据库启动时，增量列迁移（`ALTER TABLE agents ADD COLUMN voice_*`）不报错
 10. 用户名重命名级联更新所有关联表
 11. 旧库启动补列（`last_read_at` / `workspace_id` / `stats`）幂等不报错；`conversations.stats` 写入 JSON 后读回可直接反序列化，null 会话不报错
+
+## 完成定义
+
+- 如何判定已完成：「验收标准」全部满足，且「架构与代码对应」中的入口文件与测试仍存在。
+- 双向对齐自检：上对齐 `docs/ARCHITECTURE.md`「核心模块」中对应职责；下对齐上述源码入口与测试。

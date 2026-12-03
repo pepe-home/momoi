@@ -1,9 +1,11 @@
-# module-errors — 业务错误码契约
+# Spec — 业务错误码契约
+
+## 要构建什么
 
 > 职责：定义前后端共享的错误标识体系——错误码枚举、wire 形状、参数约定与扩展流程。
 > 唯一事实来源：`packages/shared/src/errors.ts`（`ErrCode` 枚举 + `ERR_REGISTRY`）。
 
-## 为什么需要错误码
+### 为什么需要错误码
 
 迁移前（2026-09 之前）的错误通道是「英文句子 + 前端反向翻译」：
 
@@ -13,7 +15,52 @@
 
 错误码把「错误身份」从自然语言句子解耦为机器契约：前端 `errT()` 按 `errors.<CODE>` 直查 i18n，不再存在匹配失败。
 
-## wire 形状（唯一契约）
+## 架构与代码对应
+
+### 涉及文件
+
+| 文件 | 职责 |
+|---|---|
+| `packages/shared/src/errors.ts` | `ErrCode` 枚举 + `ERR_REGISTRY`（status / params），唯一事实来源 |
+| `apps/server/src/lib/apiError.ts` | `ApiError` 类型与抛出助手 |
+| `apps/server/src/lib/errorHandler.ts` | Hono `onError` / `notFound`，唯一序列化点 |
+| `apps/server/src/routes/*.ts` | 业务错误抛出点（`throw new ApiError(...)`） |
+| `apps/web/src/lib/api.ts` | `toApiError` / `handleAuthOn401` |
+| `apps/web/src/i18n/{zh-CN,en,ja}.json` | `errors.<CODE>` 三语文案 |
+
+## 行为
+
+### 服务端用法
+
+```ts
+import { ApiError } from '../lib/apiError.js'
+import { ErrCode } from '@momoi/shared/errors'
+
+throw new ApiError(ErrCode.CONV_NOT_FOUND)
+throw new ApiError(ErrCode.UPLOAD_FAILED, { detail: err.message.slice(0, 300) }, { log: '上传失败', cause: err })
+throw new ApiError(ErrCode.CONV_NOT_FOUND, undefined, { status: 403 })  // 仅语义确需不同时覆盖
+```
+
+路由层一律 `throw`（`app.onError` 是唯一序列化点，形状永不漂移）；SSE 流内与 200 内嵌载荷用 `c.json`/`send` 直出。状态码语义变化点：`upload` 路由的会话不存在由 403 统一为 404（原为笔误级不一致）；`WECHAT_QR_FAILED` 与 `AI_*` 引入精确 502/504。
+
+### 前端用法
+
+```ts
+import { errT } from '../i18n'           // ApiError → t('errors.<code>', params)
+import { toApiError, handleAuthOn401 } from '../lib/api'  // 裸 fetch 收编
+```
+
+未知 code（比本地注册表新/旧、非 JSON 兜底 `UNKNOWN`）回退 `errors.__unknown`。`ChangePinDialog` 等按 `err.code` 语义分流的场景用 `isApiError(err) && err.code === '...'`。
+
+### 新增错误码流程
+
+1. `packages/shared/src/errors.ts`：枚举加码 + `ERR_REGISTRY` 登记（status + params 名单）；
+2. 三语 locale（`apps/web/src/i18n/{zh-CN,en,ja}.json`）`errors` 段各加一键；
+3. `pnpm test` —— `error-registry-i18n.test.ts` 自动把关（缺键/多余键/占位符不一致即红）。
+
+## 输入 / 输出
+
+### wire 形状（唯一契约）
 
 ### REST 错误响应
 
@@ -49,7 +96,7 @@
 - 未捕获异常 → `app.onError` → `{ code: 'INTERNAL' }` @ 500，堆栈只进日志；
 - `/api/*` 未匹配 → `app.notFound` → `{ code: 'NOT_FOUND' }` @ 404。
 
-## 参数约定
+### 参数约定
 
 | 参数 | 语义 |
 |---|---|
@@ -58,33 +105,17 @@
 
 i18n 模板占位符必须与 `ERR_REGISTRY` 声明的 params 名单完全一致（一致性测试强制）。
 
-## 服务端用法
+## 约束
 
-```ts
-import { ApiError } from '../lib/apiError.js'
-import { ErrCode } from '@momoi/shared/errors'
+### 非目标（Non-Goals）
 
-throw new ApiError(ErrCode.CONV_NOT_FOUND)
-throw new ApiError(ErrCode.UPLOAD_FAILED, { detail: err.message.slice(0, 300) }, { log: '上传失败', cause: err })
-throw new ApiError(ErrCode.CONV_NOT_FOUND, undefined, { status: 403 })  // 仅语义确需不同时覆盖
-```
+- ❌ 工具层 throw（`tools/` 约 25 处 `Tool error:` 前缀链路）——开发向 trace 展示，保持英文原文与 `startsWith('Tool error')` 匹配；
+- ❌ 上游 AI 服务错误的结构化枚举——收敛为 `AI_*` 通用码 + `params.detail`；
+- ❌ 错误码的数字分段管理（如 `0x10000000` 位段）——助记字符串直接作 i18n 键，无需注册表外的前缀解析。
 
-路由层一律 `throw`（`app.onError` 是唯一序列化点，形状永不漂移）；SSE 流内与 200 内嵌载荷用 `c.json`/`send` 直出。状态码语义变化点：`upload` 路由的会话不存在由 403 统一为 404（原为笔误级不一致）；`WECHAT_QR_FAILED` 与 `AI_*` 引入精确 502/504。
+## 边界条件
 
-## 前端用法
-
-```ts
-import { errT } from '../i18n'           // ApiError → t('errors.<code>', params)
-import { toApiError, handleAuthOn401 } from '../lib/api'  // 裸 fetch 收编
-```
-
-未知 code（比本地注册表新/旧、非 JSON 兜底 `UNKNOWN`）回退 `errors.__unknown`。`ChangePinDialog` 等按 `err.code` 语义分流的场景用 `isApiError(err) && err.code === '...'`。
-
-## 新增错误码流程
-
-1. `packages/shared/src/errors.ts`：枚举加码 + `ERR_REGISTRY` 登记（status + params 名单）；
-2. 三语 locale（`apps/web/src/i18n/{zh-CN,en,ja}.json`）`errors` 段各加一键；
-3. `pnpm test` —— `error-registry-i18n.test.ts` 自动把关（缺键/多余键/占位符不一致即红）。
+不适用：现有契约中的边界条件已并入「行为」与「约束」章节。
 
 ## 验收标准
 
@@ -93,8 +124,7 @@ import { toApiError, handleAuthOn401 } from '../lib/api'  // 裸 fetch 收编
 - en 模板 `{{param}}` 占位符集合 === `ERR_REGISTRY` params 名单；
 - 未捕获异常响应不含堆栈与 `err.message`。
 
-## 非目标（Non-Goals）
+## 完成定义
 
-- ❌ 工具层 throw（`tools/` 约 25 处 `Tool error:` 前缀链路）——开发向 trace 展示，保持英文原文与 `startsWith('Tool error')` 匹配；
-- ❌ 上游 AI 服务错误的结构化枚举——收敛为 `AI_*` 通用码 + `params.detail`；
-- ❌ 错误码的数字分段管理（如 `0x10000000` 位段）——助记字符串直接作 i18n 键，无需注册表外的前缀解析。
+- 如何判定已完成：「验收标准」全部满足，且「架构与代码对应」中的入口文件与测试仍存在。
+- 双向对齐自检：上对齐 `docs/ARCHITECTURE.md`「核心模块」中对应职责；下对齐上述源码入口与测试。

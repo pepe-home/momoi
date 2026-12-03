@@ -1,12 +1,16 @@
 # Spec — 技能系统（Skill System）
 
-## 概述
+## 要构建什么
+
+### 概述
 
 技能系统通过 SKILL.md 文件为 AI 提供领域知识和行为指令。系统提示词中**仅注入技能摘要**（名称 + 描述），完整内容由 AI 按需通过 `load_skill` 工具加载，避免提示词膨胀。
 
 技能通过递归扫描 `skills/` 目录树自动发现，任何含 `SKILL.md` 的目录都注册为技能。支持嵌套子技能（如 `yida-skills` 下的 `yida-login`、`yida-app` 等各自独立注册）。
 
-## 涉及文件
+## 架构与代码对应
+
+### 涉及文件
 
 | 文件 | 职责 |
 |---|---|
@@ -15,7 +19,7 @@
 | `apps/server/src/tools/skill-tools.ts` | `load_skill` / `list_skill_files` 工具实现 |
 | `apps/server/src/routes/admin.ts` | 管理员上传/卸载技能 |
 
-## 技能目录结构
+### 技能目录结构
 
 ```
 skills/{skill-name}/
@@ -27,7 +31,9 @@ skills/{skill-name}/
 └── README.md       # 文档（可选）
 ```
 
-## SKILL.md 格式
+## 行为
+
+### SKILL.md 格式
 
 ```markdown
 ---
@@ -71,7 +77,20 @@ description: |
   第二行
 ```
 
-## 行为约束
+## 输入 / 输出
+
+### API 端点
+
+| 方法 | 路径 | 认证 | 说明 |
+|---|---|---|---|
+| GET | `/api/admin/skills` | JWT | 列出已安装技能 |
+| POST | `/api/admin/skills/upload` | JWT | 上传技能 zip |
+| POST | `/api/admin/skills/install` | JWT | 安装已有目录 |
+| DELETE | `/api/admin/skills/:name` | JWT | 卸载技能 |
+
+## 约束
+
+### 行为约束
 
 ### 加载
 
@@ -137,11 +156,15 @@ description: |
 2. 递归删除目录
 3. 刷新注册表
 
-## API 端点
+## 边界条件
 
-| 方法 | 路径 | 认证 | 说明 |
-|---|---|---|---|
-| GET | `/api/admin/skills` | JWT | 列出已安装技能 |
-| POST | `/api/admin/skills/upload` | JWT | 上传技能 zip |
-| POST | `/api/admin/skills/install` | JWT | 安装已有目录 |
-| DELETE | `/api/admin/skills/:name` | JWT | 卸载技能 |
+不适用：现有契约中的边界条件已并入「行为」与「约束」章节。
+
+## 验收标准
+
+- [ ] 行为与约束章节中的条目全部满足。
+
+## 完成定义
+
+- 如何判定已完成：「验收标准」全部满足，且「架构与代码对应」中的入口文件与测试仍存在。
+- 双向对齐自检：上对齐 `docs/ARCHITECTURE.md`「核心模块」中对应职责；下对齐上述源码入口与测试。

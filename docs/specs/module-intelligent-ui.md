@@ -1,6 +1,8 @@
 # Spec — 生成式卡片（Intelligent UI）
 
-## 概述
+## 要构建什么
+
+### 概述
 
 生成式卡片（Intelligent UI）让模型在聊天流中直接渲染**交互式 UI 组件**（图表、统计卡、表格、流程图，后续扩展表单、沙箱应用、3D 角色），而非仅输出纯文本。采用业界通用的 **Chat Components 范式**：模型经 `ui_*` 工具调用声明卡片（组件名 + 结构化 props，schema 约束）→ 服务端校验并捕获 → SSE `card` 事件推送 + `messages.trace` 持久化 → 前端组件注册表懒加载渲染。范式选择与全部设计决策见 `DECISIONS.md` D54；世界状态的 `state` 卡为**引擎合成**的第二来源（见〈引擎合成卡〉，D60）。
 
@@ -10,7 +12,9 @@
 
 **渠道边界**：生成式卡片**仅限网页版**——IM 渠道（微信/QQ）以 `uiCards: false` 运行，模型对卡片完全无感（D56）。
 
-## 涉及文件
+## 架构与代码对应
+
+### 涉及文件
 
 | 文件 | 职责 |
 |---|---|
@@ -33,7 +37,13 @@
 | `apps/web/src/hooks/useDarkMode.ts` | 观察 `documentElement` 主题 class（图表色板跟随切换） |
 | `apps/web/src/i18n/*.json` | `chat.cardRenderFailed` / `chat.cardTableEmpty` / `chat.cardUnsupported` 三语 |
 
-## 接口契约
+## 行为
+
+模型经 `ui_*` 工具调用声明卡片（组件名 + 结构化 props），服务端校验后写入消息 trace，并在同一工具调用的 `tool_result` 之前推送 SSE `card` 事件；前端按组件注册表懒加载渲染。具体组件与 props 见「输入 / 输出」，沙箱与安全约束见「约束」。
+
+## 输入 / 输出
+
+### 接口契约
 
 ### ui_* 工具面（M1-M5：7 个）
 
@@ -156,7 +166,9 @@ interface CardDescriptor {
 - **防仿写边界延伸**：模型可能看到 `[已渲染卡片：state「…」]` 标注（历史注入同构），`chat/world-state` 片段明令禁止自写；结算不要求模型输出卡片 JSON（引擎合成）
 - 完整语义（双轨变更、结算流程、存储）见 [module-world.md](./module-world.md)
 
-## 行为约束
+## 约束
+
+### 行为约束
 
 ### 服务端
 
@@ -175,6 +187,20 @@ interface CardDescriptor {
 5. **表单卡交互**：必填校验在前端先行（服务端不校验交互值——用户伪造自己的交互事件只影响自己的会话，威胁模型不成立）；提交发射、生成中拦截与已消费锁定见〈card-action 围栏协议〉；compute 计算模式实时求值、不锁定——见〈本地实时计算〉
 6. **AppBlock**：iframe `sandbox="allow-scripts"` + CSP + source 校验三层见〈AppBlock 沙箱〉；主题切换重建 srcDoc；消息卸载即销毁
 7. **3D 角色卡**：三等降级、自动取景、程序化 idle、离屏暂停与 deepDispose 见〈3D 角色卡〉；卡片描述符不可变 → 场景 per-card 一次性初始化
+
+### 预留错误码（不注册进 errors.ts，启用时再登记）
+
+| 码 | HTTP | 场景 |
+|---|---|---|
+| `CHAT_CARD_NOT_FOUND` | 404 | card-action 目标卡片不存在（若未来启用服务端校验端点） |
+| `CHAT_CARD_ACTION_INVALID` | 400 | 围栏负载校验失败 |
+| `CHAT_CARD_ACTION_CONSUMED` | 410 | 卡片动作重复提交 |
+
+v1 零新增错误码：工具级错误走 `ToolResult.error`（模型反馈通道），前端渲染失败走局部边界 + i18n。
+
+## 边界条件
+
+不适用：现有契约中的边界条件已并入「行为」与「约束」章节。
 
 ## 验收标准
 
@@ -205,12 +231,7 @@ interface CardDescriptor {
 - **M5（已实装）**：VRM 模型加载 + 表情/动画生效；缺省程序化 idle；无 WebGL 优雅降级；模型加载失败局部错误视图；three chunk（~195KB gzip）仅 3D 卡首次渲染拉取——默认示例模型可零资产验收
 - **D59 增量**：`acts` 手势编排实时演出（如「先挥手再歪头」可肉眼验证）；`.vrma` 失败回落 acts；姿态逃生舱可给出自定义姿势（幅度保守、不自然时以手势代替）；模型面向相机（rotateVRM0 修正后可验证）
 
-## 预留错误码（不注册进 errors.ts，启用时再登记）
+## 完成定义
 
-| 码 | HTTP | 场景 |
-|---|---|---|
-| `CHAT_CARD_NOT_FOUND` | 404 | card-action 目标卡片不存在（若未来启用服务端校验端点） |
-| `CHAT_CARD_ACTION_INVALID` | 400 | 围栏负载校验失败 |
-| `CHAT_CARD_ACTION_CONSUMED` | 410 | 卡片动作重复提交 |
-
-v1 零新增错误码：工具级错误走 `ToolResult.error`（模型反馈通道），前端渲染失败走局部边界 + i18n。
+- 如何判定已完成：「验收标准」全部满足，且「架构与代码对应」中的入口文件与测试仍存在。
+- 双向对齐自检：上对齐 `docs/ARCHITECTURE.md`「核心模块」中对应职责；下对齐上述源码入口与测试。

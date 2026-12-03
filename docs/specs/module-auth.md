@@ -1,37 +1,57 @@
 # Spec — 认证系统（Auth）
 
-## 概述
+## 要构建什么
+
+### 概述
 
 认证分为两层：**用户认证**（用户名 + 4-8 位 PIN → 用户 JWT）与**管理员授权**（用户 JWT + `ADMIN` 环境变量用户名名单）。没有独立的管理员密钥或管理员 token——管理员端点接受普通用户 JWT，并由 `adminAuthMiddleware` 逐请求校验用户名是否在 `ADMIN` 名单内。
 
 此外支持 **OIDC 第三方登录**（简要，详细见 `module-oidc.md`）和**微信绑定**（详细见 `module-wechat.md`）。
 
-## 涉及文件
+## 架构与代码对应
+
+### 涉及文件
 
 | 文件 | 职责 |
 |---|---|
-| `apps/server/src/auth.ts` | PIN 哈希/校验 + 用户 JWT 签发验证 + 签名密钥管理 + `isAdmin()`/`adminAuthMiddleware` + Cookie 操作 |
+| `apps/server/src/lib/auth.ts` | PIN 哈希/校验 + 用户 JWT 签发验证 + 签名密钥管理 + `isAdmin()`/`adminAuthMiddleware` + Cookie 操作 |
 | `apps/server/src/middleware/userAuth.ts` | 独立的用户 JWT 认证中间件（严格模式，仅从 HttpOnly Cookie 取 token） |
 | `apps/server/src/routes/user.ts` | 用户端点（状态查询/验证/设置/修改/重命名/OIDC 绑定管理）+ `GET /me` |
-| `apps/server/src/standalone.ts` | 单机模式标志（`--stand-alone` CLI 参数，零依赖叶子模块） |
+| `apps/server/src/lib/standalone.ts` | 单机模式标志（`--stand-alone` CLI 参数，零依赖叶子模块） |
 | `apps/server/src/routes/user-standalone.ts` | 单机模式极简用户路由（仅 `GET /me`） |
-| `apps/server/src/config.ts` | `env.ADMIN` 名单解析、`env.JWT_SECRET` 读取、注册开关（`isDirectRegistrationOpen` / `isOauthRegistrationOpen`） |
-| `apps/server/src/rateLimiter.ts` | IP 速率限制器（PIN 暴力破解防护） |
+| `apps/server/src/lib/config.ts` | `env.ADMIN` 名单解析、`env.JWT_SECRET` 读取、注册开关（`isDirectRegistrationOpen` / `isOauthRegistrationOpen`） |
+| `apps/server/src/lib/rateLimiter.ts` | IP 速率限制器（PIN 暴力破解防护） |
 | `apps/web/src/components/auth/LoginScreen.tsx` | 三步登录 UI |
 | `apps/web/src/components/settings/ChangePinDialog.tsx` | 修改 PIN 表单 |
 
-## 单机模式（--stand-alone）
+### 用户表（users）
+
+PIN 及相关用户数据不再使用 `settings` 键值对存储，而是在 `users` 表中集中管理：
+
+| 列 | 说明 |
+|---|---|
+| `username` | PK，用户名 |
+| `pin_hash` | PBKDF2 哈希串，空字符串 = 未设置 PIN |
+| `first_login_at` | 首次登录时间戳 |
+| `last_login_at` | 最近登录时间戳 |
+| `banned` | 是否封禁。**封禁即时生效**：中间件在验签后二次查库，封禁账号的 token 一律 401 拒绝（见〈行为约束〉第 9 条）；`/verify` 另在 PIN 验证通过后检查该字段返回 403 |
+
+`trackUserLogin(username)` 内部：已有用户则 UPDATE `last_login_at`，新用户则 INSERT 空 `pin_hash` 行（纯占位，表示该用户名已被占用）。
+
+## 行为
+
+### 单机模式（--stand-alone）
 
 服务器以 `--stand-alone` 启动时，整个 Momoi 鉴权体系被关闭，应用变为固定 `admin` 单用户模式：
 
-- **标志解析**：`apps/server/src/standalone.ts` 导出 `STAND_ALONE`（`process.argv.includes('--stand-alone')`）。该模块零 import——ESM 中依赖体先于引用体执行，因此无论谁先导入（db.ts 的顶层 await 初始化、auth.ts 等）都能读到正确值
+- **标志解析**：`apps/server/src/lib/standalone.ts` 导出 `STAND_ALONE`（`process.argv.includes('--stand-alone')`）。该模块零 import——ESM 中依赖体先于引用体执行，因此无论谁先导入（db.ts 的顶层 await 初始化、auth.ts 等）都能读到正确值
 - **中间件直通**：`userAuthMiddleware` 与 `adminAuthMiddleware` 开头短路，`c.set('userId', 'admin')` 后直接 `next()`；`isAdmin()` 恒真（后台面板永远可用）
 - **端点裁剪**：`/api/user` 挂载 `routes/user-standalone.ts`（仅 `GET /me` → `{username:'admin', is_admin:true}`，无中间件）；`/api/oidc` 整个不挂载。因此 verify/set-pin/change-pin/rename/logout/refresh/oidc-bindings/status 全部不存在，且**不可能签发任何 JWT 或 Cookie**（所有签发点都在这两个路由文件内）
 - **数据库**：与正常模式共用 `data/momoi.db`（不再使用独立数据库文件）；若同时配置了 `DATABASE_URL` 等远程数据库环境变量，stand-alone 模式也会使用远程数据库（不再忽略）；启动时 seed 固定 `admin` 用户行（幂等）
 - **微信/QQ 不受影响**：IM 桥接不是 Momoi 鉴权体系的一部分，绑定照常（归属 `admin`）
 - **前端发现**：`GET /api/app-name` 响应含 `stand_alone: boolean`；客户端据此自动登录 `admin`、隐藏改密/改名/OIDC 关联/登出入口、隐藏后台「用户」tab，并禁用 token 续期与 `auth:expired` 驱逐
 
-## 用户认证流程
+### 用户认证流程
 
 ```
 打开应用
@@ -47,7 +67,7 @@
     → localStorage 仅存 username 与 expires_at（均为非机密）→ 进入主界面
 ```
 
-## PIN 存储与哈希
+### PIN 存储与哈希
 
 - **算法**：PBKDF2，`10000` 次迭代，`sha512`，派生长度 64 字节
 - **盐**：`randomBytes(16).toString('hex')`，每个用户独立随机生成
@@ -72,21 +92,7 @@ export function verifyPin(pin: string, stored: string): boolean {
 }
 ```
 
-## 用户表（users）
-
-PIN 及相关用户数据不再使用 `settings` 键值对存储，而是在 `users` 表中集中管理：
-
-| 列 | 说明 |
-|---|---|
-| `username` | PK，用户名 |
-| `pin_hash` | PBKDF2 哈希串，空字符串 = 未设置 PIN |
-| `first_login_at` | 首次登录时间戳 |
-| `last_login_at` | 最近登录时间戳 |
-| `banned` | 是否封禁。**封禁即时生效**：中间件在验签后二次查库，封禁账号的 token 一律 401 拒绝（见〈行为约束〉第 9 条）；`/verify` 另在 PIN 验证通过后检查该字段返回 403 |
-
-`trackUserLogin(username)` 内部：已有用户则 UPDATE `last_login_at`，新用户则 INSERT 空 `pin_hash` 行（纯占位，表示该用户名已被占用）。
-
-## JWT 实现细节
+### JWT 实现细节
 
 | 项 | 用户 Token |
 |---|---|
@@ -106,7 +112,7 @@ PIN 及相关用户数据不再使用 `settings` 键值对存储，而是在 `us
 - 验证时除签名外还须匹配 `role === 'user'`，且 `sub` 为字符串
 - 管理员授权与 token 无关：`adminAuthMiddleware` 验证用户 JWT 后检查 `isAdmin(username)`（`env.ADMIN` 名单，进程生命周期内固定）
 
-## 注册开关
+### 注册开关
 
 两个独立的运行时注册开关（存储在 `settings` 表，可通过 Admin API 热切换，无需重启）：
 
@@ -120,7 +126,7 @@ PIN 及相关用户数据不再使用 `settings` 键值对存储，而是在 `us
 - 关闭时返回 `403 Registration is currently closed`
 - `GET /api/user/status` 的响应体中也返回这两个布尔值，前端据此决定是否显示注册入口
 
-## OIDC 认证流程（简要）
+### OIDC 认证流程（简要）
 
 > 完整流程见 `module-oidc.md`。
 
@@ -136,7 +142,7 @@ PIN 及相关用户数据不再使用 `settings` 键值对存储，而是在 `us
 - `GET /api/user/oidc-bindings`：返回当前用户的所有 OIDC 绑定
 - `DELETE /api/user/oidc-bindings/:id`：删除一条绑定（需确保至少保留一种登录方式：PIN 或其他 OIDC 绑定）
 
-## IP 速率限制
+### IP 速率限制
 
 内存级 IP 速率限制器，仅用于 PIN 登录防护。
 
@@ -153,7 +159,7 @@ PIN 及相关用户数据不再使用 `settings` 键值对存储，而是在 `us
 - 定时清理过期条目（每分钟）
 - 封禁到期后自动清除
 
-## 中间件实现
+### 中间件实现
 
 | 导出位置 | 是否被路由使用 | 行为 |
 |---|---|---|
@@ -169,7 +175,9 @@ PIN 及相关用户数据不再使用 `settings` 键值对存储，而是在 `us
 
 `/api/user/status`、`/verify`、`/set-pin`、`/change-pin` 端点不经过任何认证中间件（登录前无 token），改为在 handler 内直接读取 `x-user` 头解析用户名。
 
-## 接口契约
+## 输入 / 输出
+
+### 接口契约
 
 ### GET /api/user/status
 
@@ -278,7 +286,9 @@ PIN 及相关用户数据不再使用 `settings` 键值对存储，而是在 `us
 - 绑定不属于当前用户 → 403
 - 删除后会失去所有登录方式 → 400 `Cannot remove your only login method. Set a PIN or link another account first.`
 
-## 行为约束
+## 约束
+
+### 行为约束
 
 1. 用户 PIN 明文、`JWT_SECRET`、JWT 本体**永不**通过任何 API 响应体或 localStorage 暴露给前端；`ADMIN` 名单也不下发（客户端只能通过 `/me` 得知**自己**是否管理员）
 2. 管理员判定即 `env.ADMIN.includes(username)`，逐请求执行——停机改 `.env` 重启后立即生效（含撤销），不存在残留的管理员 token
@@ -292,3 +302,16 @@ PIN 及相关用户数据不再使用 `settings` 键值对存储，而是在 `us
 9. **单用户吊销已支持；全员吊销仍需轮换密钥**：JWT 无状态、签发后无法从中吊销，故**逐请求查库**实现单用户封禁即时生效（`isUserBanned`，见〈中间件实现〉）——无需会话表，守住 D32 的零状态设计。`/refresh` 仍只换发新 token、旧 token 到自身过期前有效，但封禁会同时拦住新旧 token。需要**强制全员下线**时仍须更换 `JWT_SECRET` 或删除 `settings` 表的 `jwt_secret` 行后重启（会误伤所有用户）。
    - ⚠ 已知局限：**活跃 SSE 连接不会被切断**——`/api/events` 是长连接，中间件只在建连时跑一次。封禁用户若已连着 SSE，会继续收到事件直到断线重连。彻底解决需服务端主动踢连接（`lib/realtime.ts` 按 userId 清理 subscriber）。
 10. **封禁用户拦截（两道）**：① `POST /api/user/verify` 在 PIN 验证通过后、签发 JWT 前检查 `users.banned`，封禁用户返回 `403 Account is disabled`；② 认证中间件对**已持有 token** 的封禁用户返回 `401 AUTH_INVALID_TOKEN`（前端驱逐 → 回登录页 → 再试登录才看到 403 的原因）。封禁不阻止 `change-pin`（不影响已登录用户）
+
+## 边界条件
+
+不适用：现有契约中的边界条件已并入「行为」与「约束」章节。
+
+## 验收标准
+
+- [ ] 行为与约束章节中的条目全部满足。
+
+## 完成定义
+
+- 如何判定已完成：「验收标准」全部满足，且「架构与代码对应」中的入口文件与测试仍存在。
+- 双向对齐自检：上对齐 `docs/ARCHITECTURE.md`「核心模块」中对应职责；下对齐上述源码入口与测试。

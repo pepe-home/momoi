@@ -1,10 +1,14 @@
 # Spec — 聊天模块（Chat）
 
-## 概述
+## 要构建什么
+
+### 概述
 
 聊天模块是 Momoi 的核心，负责用户与 AI 之间的实时对话。系统支持两种对话模式：**直接对话**（单个 Agent）和**群聊**（多个 Agent 串行回复）。此外，**无限演算模式**可作为独立开关叠加在任意对话类型上，由中立 Agent 自动生成追问实现持续对话循环。服务端基于 Pi Agent Core 实现多轮工具调用循环，客户端通过 SSE 流式接收事件。
 
-## 涉及文件
+## 架构与代码对应
+
+### 涉及文件
 
 | 文件 | 职责 |
 |---|---|
@@ -21,7 +25,7 @@
 | `apps/server/src/tools/ask-user-tool.ts` | ask_user 工具：阻塞式向用户提问并等待回答 |
 | `apps/server/src/tools/ui-cards/` | 生成式卡片工具（catalog 单源 + card-tool 工厂），见 `module-intelligent-ui.md` |
 | `apps/web/src/components/cards/` | 卡片组件注册表与实现（chart/stat/table/diagram） |
-| `apps/server/src/realtime.ts` | 进程内事件总线：同账号多设备实时同步 |
+| `apps/server/src/lib/realtime.ts` | 进程内事件总线：同账号多设备实时同步 |
 | `apps/server/src/routes/events.ts` | 实时事件通道 `GET /api/events`（SSE 长连接） |
 | `packages/shared/src/thinking.ts` | thinking 分段的编解码 |
 | `packages/shared/src/types.ts` | ServerMessage 联合类型、RealtimeEvent、AskUserQuestion 等 |
@@ -32,7 +36,173 @@
 | `apps/server/src/lib/message-edit.ts` | 编辑的纯函数助手（trace 重写） |
 | `apps/web/src/lib/format.ts` | 状态条展示格式化：token 数缩写、耗时（ms/s） |
 
-## 接口契约
+### 外部依赖
+
+- OpenAI 兼容的 Chat Completions API（流式 + function calling + 可选多模态）
+- Pi Agent Core（`@earendil-works/pi-agent-core`）：多轮工具调用循环框架
+- 附件解析能力见 `module-file-attachment.md`
+
+## 行为
+
+### 消息操作（右键 / 长按）
+
+所有消息气泡共用一套操作菜单：桌面端**右击**、移动端**长按**（480ms，位移
+≤10px；同时保留 Radix ContextMenu 自带的 700ms 长按）。AI 消息提供
+**复制 / 编辑**；用户消息额外提供**强制重试**（重新作答）。左侧常驻「更多」
+按钮已移除。
+
+| 操作 | 用户消息 | AI 消息 |
+|---|---|---|
+| 复制 | 复制正文（QQ 群消息复制去掉 `[发送者]: ` 前缀后的内容） | 复制完整回复正文 |
+| 编辑 | 气泡内联编辑；提交后**截断该消息及其后所有消息并重新发问** | 气泡内联编辑；**只改历史内容，不触发上游请求** |
+| 强制重试 | 沿用旧路线：回退到该消息（删除该条及其后）后以 `_force_compliance` 重发 | 不提供（编辑已足够改写 AI 回复） |
+
+交互约束：
+
+1. **只有提交才改历史**：编辑输入框只存在于气泡处，取消 / Esc 不发任何请求；
+   Enter 提交、Shift+Enter 换行，输入法组合中的 Enter 不提交
+2. **生成中只允许复制**：编辑 / 强制重试在 `loading` 或消息自身 `streaming` 时禁用；
+   内联编辑期间菜单完全抑制（保留输入框原生右键与文本选择）
+3. **QQ 群只读**：消息来自 QQ 侧，编辑 / 重试会与远端不同步，因此只保留复制
+4. **世界模拟**：AI 消息同样只提供复制 / 编辑；编辑只改该气泡的历史内容，不触发
+   世界回合或状态结算
+
+### 编辑用户消息（提交）
+
+`POST /api/chat` 携带 `edit_message_id`：
+
+1. 校验目标消息属于该会话且 `role = 'user'`，否则 SSE `error` +
+   `CHAT_EDIT_UNSUPPORTED`
+2. 删除 `messages.id >= edit_message_id` 的全部消息（等价旧回退）；编辑首条消息
+   时同步会话标题
+3. 以新文本 + 原附件重新插入用户消息，随后走正常 AI 循环
+4. `_retry` 重试时：目标行仍在 → 说明上次未落库，重新执行编辑；目标行已消失 →
+   说明上次已应用，跳过插入（极端中断用末条消息内容兜底补插）
+
+### 编辑 AI 消息
+
+`PATCH /api/conversations/:id/messages/:messageId`：
+
+- 仅接受 `role = 'assistant'` 的消息，`{ content }` 非空
+- 更新 `messages.content`；trace 保留思考 / 工具 / 卡片条目，去掉旧正文分片，
+  末尾追加一份新文本
+- 清空该消息的 suggestions 与语音缓存；**不触发任何上游生成**
+- 广播 `conv_changed` + `conv_sync`，其他设备整条对账
+
+### 单聊立绘布局
+
+智能体配置了 `standing_art` 时，单聊聊天区切换为「上部立绘 + 下部消息」布局。
+
+### 契约
+
+- **仅单聊**：`!isGroup && !isWorld` 且当前 Agent 的 `standing_art` 非空才生效。群聊、世界模拟、未配置立绘的 Agent 一律走原有布局。
+- **视觉上立绘只占聊天区上部 40%**；尺寸上排版区从 top-bar 底（60px）延伸到视窗底，脚底踩视窗底，再由 `mask-image` 只保留上部 40%，且下缘渐隐到透明。
+- **仅限已有对话**：新会话空态不显示立绘；未配置立绘的 Agent 也不显示（无缺省图案）。
+- **消息气泡不可浮于立绘之上**——消息滚动区的可视高度被硬性约束为 `容器高 − 立绘可见高`。
+- 背景图 / 格子背景仍铺满整个聊天区（含立绘区），立绘浮于其上（不加遮罩）。
+
+### 实现要点
+
+| 关注点 | 做法 |
+|---|---|
+| 图层顺序 | 背景 `z-0` → 立绘 `z-5` → 消息层与底部悬浮区 `z-10` |
+| 立绘层定位 | `absolute inset-x-0` + `top: 60px` + `bottom: 0`（排版区 = top-bar 底 → 视窗底） |
+| 可见区与渐隐 | `.standing-art-clip` 的 `mask-image`：不透明到「可见高 − 96px」，在「可见高」处透明。终点用**像素**（`--standing-art-fade-to`，由 ResizeObserver 实测聊天区高度换算）而非百分比——百分比在裁剪层与聊天区之间基准不一致，实测差 24px |
+| 消息层定位 | 有立绘时改用 `.standing-chat-layer`：`absolute inset-x-0 bottom-0` + `height: calc(100% - var(--standing-art-h))` |
+| **为什么不用百分比 top/margin** | CSS 中百分比 margin/top 参照包含块**宽度**，而小屏立绘高度用 `min()/calc()` 相对**高度**计算，二者数值不等会导致消息区错位进立绘内。改用 `height: calc(100% - …)` 让两者同以高度为参照 |
+| 顶部 76px 留白 | 有立绘时消息层不在顶部，`pt-[76px]` 换成 `.standing-chat-layer` 的 `--standing-scroll-top`（桌面 14px / 移动端 10px） |
+| 底部留白 | 不变：`ResizeObserver(bottomRef)` 仍把 `paddingBottom` 直接写 DOM |
+| 滚动阈值 | 不变：置底 10%、上滑 33vh 收起都按 `clientHeight` 计算，容器变矮后自动跟随 |
+| 立绘高度变化 | 额外一个 `useLayoutEffect([showStandingArt])`：用户本在底部时重新钉底，避免切换 Agent 时消息「掉下来一段」 |
+| 空态 | 有立绘时外围改为 `flex flex-col justify-center min-h-full`，使其在下半区居中且超高时可滚 |
+| 图片适配 | 按 cover 渲染并**对齐内容边界**：扫描 alpha 通道求非空包围盒，上沿贴立绘区顶、下沿贴底；跨域污染时降级为标准 cover。详见 `module-agent.md` 的「渲染算法」 |
+| 遮罩 | 无。cover 填充后无空白，遮罩只会让边缘发虚、削掉头顶 |
+| 加载失败 | `StandingArt` 的 `onError` 只隐藏图片，占位空间保留，不引起布局跳变 |
+| 小屏 | 走 JS `isMobile`（项目禁用媒体查询）：高度 `min(40%, max(180px, calc(100% - 420px)))`，且不画地线 |
+
+### 零回归约束
+
+未配置立绘时，消息层的 className 必须与改动前逐字相同：
+`absolute inset-0 overflow-y-auto px-4 pt-[76px] z-10`。
+不得"顺手统一"两条路径的 class——那会改变现有全屏滚动布局。
+
+### 会话状态条（ConversationStats）
+
+输入框下方一行：`<工作区> | 3.4s · 128 tok/s | 1.2M tok | 35%`——**只列裸数字**（无中文标签、无 `≈` 标记）。仅在**已有会话**渲染（草稿态不显示）。数据源是服务端每次生成后算出的一份快照——**发放权威完全在服务端**，客户端只接收。
+
+### 契约
+
+| 字段 | 语义 |
+|---|---|
+| `totalTokens` | 本会话**累计消耗**（账单口径）：Σ 每一次 LLM 调用的（输入 + 输出），跨所有生成、所有轮次累加。agent 每轮都把整个上下文重发一次，**重复投喂也计入**。快照每次覆盖写，而该值**只增不减**。缺省 = 该字段上线前写入的存量快照 |
+| `totalEstimated` | true = 累计中含估算部分（存量会话的历史回填，或某次生成整轮未回 usage）。一旦置位**永不回退**——估算进来了就不能再假装精确。**状态条不渲染该标记**，留给工具提示 / 详情视图 |
+| `durationMs` | 本轮**生成耗时**（服务端墙钟）。单聊 = AI 循环段（含工具执行与空回复重试），**不含**路由层准备（历史加载 / 建会 / 附件复制 / 落库）；群聊 = 整轮编排（含发言裁决与各成员串行回复） |
+| `tokensPerSecond` | 本轮**输出**速度：`Σ completionTokens ÷ Σ 纯流式时长`（首事件 → 流尾，不含工具执行间隙）；为 0 时前端整段隐藏 |
+| `contextTokens` | **当前上下文占用**（与累计无关）：优先上游最后一次 usage 的 `promptTokens + completionTokens`（≈「下一次调用将携带的规模」）；上游不回 usage 时退化为字符估算 |
+| `estimated` | true = `contextTokens` 来自字符估算而非上游 usage。**状态条不渲染该标记**，同上 |
+| `rounds` / `steps` | **不上状态条**（诊断字段，保留在快照里）。`rounds` = LLM 调用次数（`streamFn` 被调用一次计一轮，纯文本轮与工具轮同权）；`steps` = 工具执行次数（每个 `tool_execution_start` 计一步，无工具调用的会话恒为 0）。保留的理由：将来做「生成中实时进度」或诊断面板时要这两个数；不上 UI 的理由见下方*为什么显示耗时而不是轮/步* |
+
+#### 累计消耗（账单口径）
+
+- **口径**：Σ 每次 LLM 调用的（输入 + 输出）。**输入侧包含每轮重发的整个上下文**（system + 全量历史 + 工具定义 + 本轮输入），这是网关真正计费的口径；一轮里调 3 次工具再回答，上下文就被计 4 遍
+- **真值优先**：上游回 usage 时累加 `promptTokens + completionTokens`（含思考——思考属 completion）
+- **估算后备**：整轮生成一次 usage 都没拿到时，按「**每轮实际发送的输入** + 每轮实际产出」字符估算（结构与真值一致，只是字符估算）。真值与估算**不混用**：有 usage 用真值，完全没有才用估算
+- **首次回填**：累计是该能力上线后才开始记录的，存量会话从 0 起算会明显偏小 → 首次落库（快照里还没有 `totalTokens`）时用 `estimateHistoricalBill` 粗估历史起点，并让该会话的累计**永久标记为含估算**（`totalEstimated`——状态条不渲染该标记）。粗估的已知偏差：全部为字符估算；`history` 不带 thinking（历史思考未计入，偏小）；系统提示词取**当前**值（含日期等易变部分）
+- **各渠道共用**：网页 / QQ / 微信三条路径都调同一个落库入口（`lib/stats-store.ts`）——「整个会话消耗」必须覆盖所有渠道，否则绑定 IM 的会话在网页端会显示偏小的数
+- **已知取舍（并发）**：累计是「读旧值 → 加增量 → 写回」。同一会话真并发两个生成（网页双设备同时发；IM 侧有 `im/locks.ts` 的会话锁，网页侧无锁）理论上会丢一次增量——概率极低且只影响一个会话的累计数值。彻底的解法是改成「每次生成追加一行用量流水、总额读时求和」
+
+- **快照口径 = 「最近一次生成」**（`durationMs` / `contextTokens` / `tokensPerSecond` / `rounds` / `steps` 每轮覆盖写，同一会话连发两条消息不累加）；**唯一例外是 `totalTokens`——它跨生成累加、只增不减**（见〈累计消耗〉）
+- **计数点**：轮在 `createStreamFn` 入口自增（每次 LLM 调用一次）；步在事件发射器的 `tool_execution_start` 分支自增。两者都不看 `turn_end` / `tool_execution_end`——被**执行到**就是一步，成败不改变计数
+- **空回复搬迁重试**：上一轮完全作废，轮/步/用量（`GenUsageAcc`）**整体**清零后从头上计。作废轮的轮数与 prompt/completion 一律不得并入，否则轮数偏大、tok/s 虚高、上下文取到作废值且丢掉估算标记
+- **群聊聚合**：轮/步**累加**；tok/s = Σ输出 ÷ Σ流式时长；`contextTokens` 与 `estimated` 取**最后一名发言人**的 run（成员间上下文高度重叠，末位最接近全貌）——两者必须同源，不能一处取 last、一处取 some，否则真值会被错标成估算；`durationMs` 取**整轮编排墙钟**而非各成员之和（用户等的是整轮）
+- **哪些是「当场捕获」、哪些可重算**：`tokensPerSecond`（分母是每轮纯流式时长）、`durationMs` 与 `contextTokens` 的真值（上游 usage）在 DB 里没有任何别的痕迹，**只能当场捕获**；`steps` 事后可从 `messages.trace` 精确数出，`rounds` 只能靠 `thinking` 里的「思考片段 N」近似（没产生思考的轮会漏）。整份落库的理由不是「算不出来」，而是口径是「最近一次生成」——这个边界只有当场知道；且列表/详情要 O(1) 读出，重算得把每条会话的消息与 trace 全拉出来聚合
+
+#### 为什么显示耗时而不是轮/步
+
+- `steps` 与界面**重合**：它等于本轮工具气泡的数量（`tool_execution_start` 与气泡一对一），用户能自己数
+- `rounds` 反而**制造疑问**：界面上没有它的对应物；唯一沾边的是 `thinking` 里的「思考片段 N」，而那只是近似——**没产生思考的轮不落 header**，于是会出现「4轮 vs 片段 1..3」的自相矛盾。群聊下它是各成员之和（3 个 Agent 各 2 轮 → `6轮`），但用户并未经历「6 轮」
+- 两者都**不能当进度用**：快照只在生成**结束**时发放一次，生成中显示的是上一轮的数
+- `durationMs` 自解释、零歧义、不冗余，并与上下文占用%一起回答「为什么等这么久 / 花了多少」
+
+### 持久化与发放（权威在服务端）
+
+1. `POST /api/chat` 每轮生成后下发一次 `stats` SSE 事件，**并随即** `persistConversationStats()`（`lib/stats-store.ts`）把「快照 + 累计增量」写回 `conversations.stats`（JSON 字符串）
+2. 群聊在 `group_done` 之后下发（`orchestrateGroupChat` 返回聚合体）
+3. **IM 渠道（QQ / 微信）**：回复落库后广播同一个 `stats` 事件（网页端状态条实时更新）并走**同一个落库入口**——累计必须覆盖所有渠道的生成
+4. `GET /api/conversations/:id` 返回**已反序列化**的 `stats`（null = 尚未生成过）。**列表 `GET /api/conversations` 不返回**——列表刷新频繁（`conv_sync` / `unread_update`），若把快照塞进去，客户端就得替服务端判定新旧，「权威发放」就漏到客户端了
+5. **客户端只接收、不裁决**（useChat `storeServerStats`）：SSE `stats` 事件与会话详情（打开会话 / `conv_changed` 对账 / 流收尾对账）里的快照一律**原样覆盖**——不比较、不合并、不判新旧。两条通道都是服务端在会话上下文里给出的权威值
+6. **有序性由服务端负责**：客户端不纠正乱序（例如迟到的详情响应带着上一代快照），等下一次发放收敛。这是「客户端不替服务端裁决」的代价
+7. 草稿转正（`renamePartition`）时 `statsByConv` 分区一并迁移
+
+### 展示
+
+- 首字段：会话归属工作区名（未分组 / 悬空值渲染为「未分组」）
+- **状态条只列裸数字**：没有中文标签，也不渲染 `≈` 之类的估算标记（估算标记 `estimated` / `totalEstimated` 仍在快照数据里，留给工具提示 / 详情视图）。用户能读懂的靠顺序与单位：秒/毫秒、`tok/s`、`tok`、`%`
+- 累计消耗：`formatTokenCount`（<1000 精确 / <10K `x.xK` / <1M `xK` / ≥1M `x.xM`——百万级是常态，`1200K` 不可读）。**存量快照（无 `totalTokens`）→ 与分隔符整簇隐藏**，不留孤立竖线
+- 耗时格式化（`formatDuration`）：<1s → 整数毫秒（`640ms`）；<10s → 一位小数秒（`3.4s`）；≥10s → 整数秒（`12s`）。`durationMs` 缺省 → 同样整簇隐藏
+- 上下文只显示**百分比**（绝对值让位给累计消耗——百分比才是驱动「该开新会话了」的那个数）：`contextTokens ÷ contextWindow × 100`（四舍五入取整）
+- `contextWindow` 取管理端「模型上下文窗口（tokens）」（`GET /api/app-name` 的 `context_window`，缺省 128000），与 Pi 循环的 `model.contextWindow` **同源**——两处不一致会让条上写着 45% 而循环按另一套窗口判断
+
+### 上游 API 客户端（provider.ts）
+
+```
+POST {api_endpoint}/chat/completions
+  Headers: Content-Type, Authorization: Bearer {api_key}
+  Body: { model, messages, stream: true, max_tokens: 100000,
+          enable_thinking: <bool>, tools?: [...] }
+```
+
+- **思考模式**：透传 DashScope 兼容参数 `enable_thinking`；关闭时额外置 `thinking_budget: 0`（用于 Qwen3 等默认常开推理的模型彻底关掉思考阶段）。这两个字段不在 OpenAI 规范内：严格实现的端点会以 `400 UNKNOWN_FIELD` 拒绝整个请求，此时**去掉这两个字段原样重发一次**，并把该端点记入进程内缓存，后续请求不再携带；思考内容仍经 `delta.reasoning_content` 透传
+- **思考内容**：仅当 `thinkingMode` 为真时才 yield `thinking` 事件（读取 `delta.reasoning_content`）
+- **工具**：`ToolDefinition.input_schema` 映射为 OpenAI function 的 `parameters`
+- **tool_calls 聚合**：按 `index` 累积 `id`/`name`/`arguments`，`finish_reason` 到达时按 index 排序后一次性 yield
+- **超时**：`AbortController` 120 秒，`clearTimeout` 在收到响应头后立即执行
+- **流完整性**：reader 结束但既无 `[DONE]` 也无 `finish_reason` → 抛异常
+- **容错**：跳过无法解析的 JSON 行；非 2xx 响应读取正文抛错
+
+## 输入 / 输出
+
+### 接口契约
 
 ### POST /api/chat
 
@@ -212,7 +382,9 @@ Voice 参数从 Agent 的 `voice_settings` JSON 中读取：`speakerId`（必选
 - `broadcastConversationChanged(userId, conversationId)` — 会话内容变更广播
 - `broadcastGroupMembers(userId, conversationId)` — 群成员变更广播
 
-## 行为约束
+## 约束
+
+### 行为约束
 
 ### 服务端（chat.ts）
 
@@ -247,7 +419,7 @@ Pi Agent Core 适配层，将 Momoi 的工具和流式客户端桥接到 Pi 的 
    - 追加当前日期时间
    - 无限模式：追加「无限演算模式」指引（不生成 suggestions，追问由中立 Agent 负责）
    - 群聊模式：追加群组对话规则 + Agent 身份感知 + at_mention 使用指引
-3. **工具适配**：12 个 `ToolModule` → Pi `AgentTool`（TypeBox schemas）。群聊时额外添加 `at_mention` 工具
+3. **工具适配**：内置工具注册表（文件 / HTTP / 文档 / 技能 / bash / ask_user / 记忆 / 7 类卡片工具，共 19 个）→ Pi `AgentTool`（TypeBox schemas）。群聊时额外添加 `at_mention`；世界会话且已定义状态时额外注入 `update_state`
 4. **Stream 函数**（`createStreamFn`）：包装 `provider.ts` 为 Pi 兼容的 `StreamFn`，将 Pi 消息格式转换为 `ChatMessage` 格式
 5. **Pi `runAgentLoop`**：内置多轮工具调用循环、并行执行、事件流式输出
 6. **Suggestions 围栏扣留（防御性兜底）**：提示词已不注入 suggestions 指令（改由中立 Agent 在回复完成后单独生成），维护 `SUGGESTIONS_FENCE.length` 长度的缓冲区仅用于剥离模型自发输出的围栏，围栏跨 token chunk 到达时仍然被完整检测
@@ -292,7 +464,7 @@ Pi Agent Core 适配层，将 Momoi 的工具和流式客户端桥接到 Pi 的 
 11. **多轮思考分段渲染**：SSE `thinking` 事件带 `round` 字段时，前端按轮聚合为 `thinkingSegments`；历史消息通过 `decodeThinkingToSegments` 切分
 12. **消息渲染**：群聊按 `msg.agent_id` 显示各 Agent 头像和名称；单聊同样显示 Agent 名称（优先消息的 `agent_id`，回退当前会话的 Agent，再回退下拉选择）
 13. **会话归属同步**（App.tsx）：切进已有会话时把 Agent 下拉选择（`selectedAgentId`）同步为该会话归属的 Agent，防止全局下拉状态（后台增删 Agent 后列表刷新会重置为 `agents[0]`）与当前会话错位；服务端按 `conversations.agent_id` 的锚定为最终兜底
-14. **草稿会话（新机制）**：点击「新会话」/「新群聊」只进入**草稿态**（`draftType: 'direct' | 'group'`，`activeId` 为 null），**不落库、不建记录、不调 `POST /api/conversations`**。会话记录在**发出第一条消息**时由服务端在 `POST /api/chat` 内创建（无 `conversation_id` → 服务端建会，群聊按 `conversation_type: 'group'` + `agent_ids` 写关联表），收到 SSE `conversation_id` 事件后客户端清除草稿标记并写入 hash，侧边栏同步出现记录（无需刷新）。例外：草稿态上传附件经 `ensureConversation` 需要真实会话 ID（workspace 落盘），按当前草稿类型预建真实会话（技术必要）
+14. **草稿会话（新机制）**：点击侧栏「新聊天」或输入栏「+」菜单的「工作流」只进入**草稿态**（`draftType: 'direct' | 'group'`，`activeId` 为 null），**不落库、不建记录、不调 `POST /api/conversations`**。会话记录在**发出第一条消息**时由服务端在 `POST /api/chat` 内创建（无 `conversation_id` → 服务端建会，群聊按 `conversation_type: 'group'` + `agent_ids` 写关联表），收到 SSE `conversation_id` 事件后客户端清除草稿标记并写入 hash，侧边栏同步出现记录（无需刷新）。例外：草稿态上传附件经 `ensureConversation` 需要真实会话 ID（workspace 落盘），按当前草稿类型预建真实会话（技术必要）
 15. **多设备实时同步（新机制）**：客户端维护一条 `GET /api/events` SSE 长连接（同账号每设备一条，按 `localStorage` 持久化的 `momoi_device_id` 标识），接收：
     - `stream` 事件：其他设备正在流式输出同一会话时，直接把中继的 `ServerMessage` 应用到本地消息列表（tokens / thinking / tool_call / agent_start / done / suggestions / voice_segment 等）；`user_message` 中继用于渲染他设备的用户气泡（单聊同时预建流式 assistant 气泡以承接后续 token）
     - `conv_sync`：会话列表变更信号 → 刷新侧边栏（新建/删除/重命名/群成员数）
@@ -320,167 +492,9 @@ Pi Agent Core 适配层，将 Momoi 的工具和流式客户端桥接到 Pi 的 
 2. **事件通道路由**：`GET /api/events?device_id=xxx`（`userAuthMiddleware` 认证）→ SSE 长连接，每 15s 心跳；客户端断开时 `onAbort` 清理订阅。订阅按 `deviceId` 幂等（同设备重连先移除旧订阅，避免事件双发）
 3. **仅限单实例**：多实例 / 横向扩容需把内存总线替换为 Redis pub/sub（超出当前范围，见 `AGENTS.md` 非目标）
 
-## 消息操作（右键 / 长按）
+## 边界条件
 
-所有消息气泡共用一套操作菜单：桌面端**右击**、移动端**长按**（480ms，位移
-≤10px；同时保留 Radix ContextMenu 自带的 700ms 长按）。AI 消息提供
-**复制 / 编辑**；用户消息额外提供**强制重试**（重新作答）。左侧常驻「更多」
-按钮已移除。
-
-| 操作 | 用户消息 | AI 消息 |
-|---|---|---|
-| 复制 | 复制正文（QQ 群消息复制去掉 `[发送者]: ` 前缀后的内容） | 复制完整回复正文 |
-| 编辑 | 气泡内联编辑；提交后**截断该消息及其后所有消息并重新发问** | 气泡内联编辑；**只改历史内容，不触发上游请求** |
-| 强制重试 | 沿用旧路线：回退到该消息（删除该条及其后）后以 `_force_compliance` 重发 | 不提供（编辑已足够改写 AI 回复） |
-
-交互约束：
-
-1. **只有提交才改历史**：编辑输入框只存在于气泡处，取消 / Esc 不发任何请求；
-   Enter 提交、Shift+Enter 换行，输入法组合中的 Enter 不提交
-2. **生成中只允许复制**：编辑 / 强制重试在 `loading` 或消息自身 `streaming` 时禁用；
-   内联编辑期间菜单完全抑制（保留输入框原生右键与文本选择）
-3. **QQ 群只读**：消息来自 QQ 侧，编辑 / 重试会与远端不同步，因此只保留复制
-4. **世界模拟**：AI 消息同样只提供复制 / 编辑；编辑只改该气泡的历史内容，不触发
-   世界回合或状态结算
-
-### 编辑用户消息（提交）
-
-`POST /api/chat` 携带 `edit_message_id`：
-
-1. 校验目标消息属于该会话且 `role = 'user'`，否则 SSE `error` +
-   `CHAT_EDIT_UNSUPPORTED`
-2. 删除 `messages.id >= edit_message_id` 的全部消息（等价旧回退）；编辑首条消息
-   时同步会话标题
-3. 以新文本 + 原附件重新插入用户消息，随后走正常 AI 循环
-4. `_retry` 重试时：目标行仍在 → 说明上次未落库，重新执行编辑；目标行已消失 →
-   说明上次已应用，跳过插入（极端中断用末条消息内容兜底补插）
-
-### 编辑 AI 消息
-
-`PATCH /api/conversations/:id/messages/:messageId`：
-
-- 仅接受 `role = 'assistant'` 的消息，`{ content }` 非空
-- 更新 `messages.content`；trace 保留思考 / 工具 / 卡片条目，去掉旧正文分片，
-  末尾追加一份新文本
-- 清空该消息的 suggestions 与语音缓存；**不触发任何上游生成**
-- 广播 `conv_changed` + `conv_sync`，其他设备整条对账
-
-## 单聊立绘布局
-
-智能体配置了 `standing_art` 时，单聊聊天区切换为「上部立绘 + 下部消息」布局。
-
-### 契约
-
-- **仅单聊**：`!isGroup && !isWorld` 且当前 Agent 的 `standing_art` 非空才生效。群聊、世界模拟、未配置立绘的 Agent 一律走原有布局。
-- **视觉上立绘只占聊天区上部 40%**；尺寸上排版区从 top-bar 底（60px）延伸到视窗底，脚底踩视窗底，再由 `mask-image` 只保留上部 40%，且下缘渐隐到透明。
-- **仅限已有对话**：新会话空态不显示立绘；未配置立绘的 Agent 也不显示（无缺省图案）。
-- **消息气泡不可浮于立绘之上**——消息滚动区的可视高度被硬性约束为 `容器高 − 立绘可见高`。
-- 背景图 / 格子背景仍铺满整个聊天区（含立绘区），立绘浮于其上（不加遮罩）。
-
-### 实现要点
-
-| 关注点 | 做法 |
-|---|---|
-| 图层顺序 | 背景 `z-0` → 立绘 `z-5` → 消息层与底部悬浮区 `z-10` |
-| 立绘层定位 | `absolute inset-x-0` + `top: 60px` + `bottom: 0`（排版区 = top-bar 底 → 视窗底） |
-| 可见区与渐隐 | `.standing-art-clip` 的 `mask-image`：不透明到「可见高 − 96px」，在「可见高」处透明。终点用**像素**（`--standing-art-fade-to`，由 ResizeObserver 实测聊天区高度换算）而非百分比——百分比在裁剪层与聊天区之间基准不一致，实测差 24px |
-| 消息层定位 | 有立绘时改用 `.standing-chat-layer`：`absolute inset-x-0 bottom-0` + `height: calc(100% - var(--standing-art-h))` |
-| **为什么不用百分比 top/margin** | CSS 中百分比 margin/top 参照包含块**宽度**，而小屏立绘高度用 `min()/calc()` 相对**高度**计算，二者数值不等会导致消息区错位进立绘内。改用 `height: calc(100% - …)` 让两者同以高度为参照 |
-| 顶部 76px 留白 | 有立绘时消息层不在顶部，`pt-[76px]` 换成 `.standing-chat-layer` 的 `--standing-scroll-top`（桌面 14px / 移动端 10px） |
-| 底部留白 | 不变：`ResizeObserver(bottomRef)` 仍把 `paddingBottom` 直接写 DOM |
-| 滚动阈值 | 不变：置底 10%、上滑 33vh 收起都按 `clientHeight` 计算，容器变矮后自动跟随 |
-| 立绘高度变化 | 额外一个 `useLayoutEffect([showStandingArt])`：用户本在底部时重新钉底，避免切换 Agent 时消息「掉下来一段」 |
-| 空态 | 有立绘时外围改为 `flex flex-col justify-center min-h-full`，使其在下半区居中且超高时可滚 |
-| 图片适配 | 按 cover 渲染并**对齐内容边界**：扫描 alpha 通道求非空包围盒，上沿贴立绘区顶、下沿贴底；跨域污染时降级为标准 cover。详见 `module-agent.md` 的「渲染算法」 |
-| 遮罩 | 无。cover 填充后无空白，遮罩只会让边缘发虚、削掉头顶 |
-| 加载失败 | `StandingArt` 的 `onError` 只隐藏图片，占位空间保留，不引起布局跳变 |
-| 小屏 | 走 JS `isMobile`（项目禁用媒体查询）：高度 `min(40%, max(180px, calc(100% - 420px)))`，且不画地线 |
-
-### 零回归约束
-
-未配置立绘时，消息层的 className 必须与改动前逐字相同：
-`absolute inset-0 overflow-y-auto px-4 pt-[76px] z-10`。
-不得"顺手统一"两条路径的 class——那会改变现有全屏滚动布局。
-
-## 会话状态条（ConversationStats）
-
-输入框下方一行：`<工作区> | 3.4s · 128 tok/s | 1.2M tok | 35%`——**只列裸数字**（无中文标签、无 `≈` 标记）。仅在**已有会话**渲染（草稿态不显示）。数据源是服务端每次生成后算出的一份快照——**发放权威完全在服务端**，客户端只接收。
-
-### 契约
-
-| 字段 | 语义 |
-|---|---|
-| `totalTokens` | 本会话**累计消耗**（账单口径）：Σ 每一次 LLM 调用的（输入 + 输出），跨所有生成、所有轮次累加。agent 每轮都把整个上下文重发一次，**重复投喂也计入**。快照每次覆盖写，而该值**只增不减**。缺省 = 该字段上线前写入的存量快照 |
-| `totalEstimated` | true = 累计中含估算部分（存量会话的历史回填，或某次生成整轮未回 usage）。一旦置位**永不回退**——估算进来了就不能再假装精确。**状态条不渲染该标记**，留给工具提示 / 详情视图 |
-| `durationMs` | 本轮**生成耗时**（服务端墙钟）。单聊 = AI 循环段（含工具执行与空回复重试），**不含**路由层准备（历史加载 / 建会 / 附件复制 / 落库）；群聊 = 整轮编排（含发言裁决与各成员串行回复） |
-| `tokensPerSecond` | 本轮**输出**速度：`Σ completionTokens ÷ Σ 纯流式时长`（首事件 → 流尾，不含工具执行间隙）；为 0 时前端整段隐藏 |
-| `contextTokens` | **当前上下文占用**（与累计无关）：优先上游最后一次 usage 的 `promptTokens + completionTokens`（≈「下一次调用将携带的规模」）；上游不回 usage 时退化为字符估算 |
-| `estimated` | true = `contextTokens` 来自字符估算而非上游 usage。**状态条不渲染该标记**，同上 |
-| `rounds` / `steps` | **不上状态条**（诊断字段，保留在快照里）。`rounds` = LLM 调用次数（`streamFn` 被调用一次计一轮，纯文本轮与工具轮同权）；`steps` = 工具执行次数（每个 `tool_execution_start` 计一步，无工具调用的会话恒为 0）。保留的理由：将来做「生成中实时进度」或诊断面板时要这两个数；不上 UI 的理由见下方*为什么显示耗时而不是轮/步* |
-
-#### 累计消耗（账单口径）
-
-- **口径**：Σ 每次 LLM 调用的（输入 + 输出）。**输入侧包含每轮重发的整个上下文**（system + 全量历史 + 工具定义 + 本轮输入），这是网关真正计费的口径；一轮里调 3 次工具再回答，上下文就被计 4 遍
-- **真值优先**：上游回 usage 时累加 `promptTokens + completionTokens`（含思考——思考属 completion）
-- **估算后备**：整轮生成一次 usage 都没拿到时，按「**每轮实际发送的输入** + 每轮实际产出」字符估算（结构与真值一致，只是字符估算）。真值与估算**不混用**：有 usage 用真值，完全没有才用估算
-- **首次回填**：累计是该能力上线后才开始记录的，存量会话从 0 起算会明显偏小 → 首次落库（快照里还没有 `totalTokens`）时用 `estimateHistoricalBill` 粗估历史起点，并让该会话的累计**永久标记为含估算**（`totalEstimated`——状态条不渲染该标记）。粗估的已知偏差：全部为字符估算；`history` 不带 thinking（历史思考未计入，偏小）；系统提示词取**当前**值（含日期等易变部分）
-- **各渠道共用**：网页 / QQ / 微信三条路径都调同一个落库入口（`lib/stats-store.ts`）——「整个会话消耗」必须覆盖所有渠道，否则绑定 IM 的会话在网页端会显示偏小的数
-- **已知取舍（并发）**：累计是「读旧值 → 加增量 → 写回」。同一会话真并发两个生成（网页双设备同时发；IM 侧有 `im/locks.ts` 的会话锁，网页侧无锁）理论上会丢一次增量——概率极低且只影响一个会话的累计数值。彻底的解法是改成「每次生成追加一行用量流水、总额读时求和」
-
-- **快照口径 = 「最近一次生成」**（`durationMs` / `contextTokens` / `tokensPerSecond` / `rounds` / `steps` 每轮覆盖写，同一会话连发两条消息不累加）；**唯一例外是 `totalTokens`——它跨生成累加、只增不减**（见〈累计消耗〉）
-- **计数点**：轮在 `createStreamFn` 入口自增（每次 LLM 调用一次）；步在事件发射器的 `tool_execution_start` 分支自增。两者都不看 `turn_end` / `tool_execution_end`——被**执行到**就是一步，成败不改变计数
-- **空回复搬迁重试**：上一轮完全作废，轮/步/用量（`GenUsageAcc`）**整体**清零后从头上计。作废轮的轮数与 prompt/completion 一律不得并入，否则轮数偏大、tok/s 虚高、上下文取到作废值且丢掉估算标记
-- **群聊聚合**：轮/步**累加**；tok/s = Σ输出 ÷ Σ流式时长；`contextTokens` 与 `estimated` 取**最后一名发言人**的 run（成员间上下文高度重叠，末位最接近全貌）——两者必须同源，不能一处取 last、一处取 some，否则真值会被错标成估算；`durationMs` 取**整轮编排墙钟**而非各成员之和（用户等的是整轮）
-- **哪些是「当场捕获」、哪些可重算**：`tokensPerSecond`（分母是每轮纯流式时长）、`durationMs` 与 `contextTokens` 的真值（上游 usage）在 DB 里没有任何别的痕迹，**只能当场捕获**；`steps` 事后可从 `messages.trace` 精确数出，`rounds` 只能靠 `thinking` 里的「思考片段 N」近似（没产生思考的轮会漏）。整份落库的理由不是「算不出来」，而是口径是「最近一次生成」——这个边界只有当场知道；且列表/详情要 O(1) 读出，重算得把每条会话的消息与 trace 全拉出来聚合
-
-#### 为什么显示耗时而不是轮/步
-
-- `steps` 与界面**重合**：它等于本轮工具气泡的数量（`tool_execution_start` 与气泡一对一），用户能自己数
-- `rounds` 反而**制造疑问**：界面上没有它的对应物；唯一沾边的是 `thinking` 里的「思考片段 N」，而那只是近似——**没产生思考的轮不落 header**，于是会出现「4轮 vs 片段 1..3」的自相矛盾。群聊下它是各成员之和（3 个 Agent 各 2 轮 → `6轮`），但用户并未经历「6 轮」
-- 两者都**不能当进度用**：快照只在生成**结束**时发放一次，生成中显示的是上一轮的数
-- `durationMs` 自解释、零歧义、不冗余，并与上下文占用%一起回答「为什么等这么久 / 花了多少」
-
-### 持久化与发放（权威在服务端）
-
-1. `POST /api/chat` 每轮生成后下发一次 `stats` SSE 事件，**并随即** `persistConversationStats()`（`lib/stats-store.ts`）把「快照 + 累计增量」写回 `conversations.stats`（JSON 字符串）
-2. 群聊在 `group_done` 之后下发（`orchestrateGroupChat` 返回聚合体）
-3. **IM 渠道（QQ / 微信）**：回复落库后广播同一个 `stats` 事件（网页端状态条实时更新）并走**同一个落库入口**——累计必须覆盖所有渠道的生成
-4. `GET /api/conversations/:id` 返回**已反序列化**的 `stats`（null = 尚未生成过）。**列表 `GET /api/conversations` 不返回**——列表刷新频繁（`conv_sync` / `unread_update`），若把快照塞进去，客户端就得替服务端判定新旧，「权威发放」就漏到客户端了
-5. **客户端只接收、不裁决**（useChat `storeServerStats`）：SSE `stats` 事件与会话详情（打开会话 / `conv_changed` 对账 / 流收尾对账）里的快照一律**原样覆盖**——不比较、不合并、不判新旧。两条通道都是服务端在会话上下文里给出的权威值
-6. **有序性由服务端负责**：客户端不纠正乱序（例如迟到的详情响应带着上一代快照），等下一次发放收敛。这是「客户端不替服务端裁决」的代价
-7. 草稿转正（`renamePartition`）时 `statsByConv` 分区一并迁移
-
-### 展示
-
-- 首字段：会话归属工作区名（未分组 / 悬空值渲染为「未分组」）
-- **状态条只列裸数字**：没有中文标签，也不渲染 `≈` 之类的估算标记（估算标记 `estimated` / `totalEstimated` 仍在快照数据里，留给工具提示 / 详情视图）。用户能读懂的靠顺序与单位：秒/毫秒、`tok/s`、`tok`、`%`
-- 累计消耗：`formatTokenCount`（<1000 精确 / <10K `x.xK` / <1M `xK` / ≥1M `x.xM`——百万级是常态，`1200K` 不可读）。**存量快照（无 `totalTokens`）→ 与分隔符整簇隐藏**，不留孤立竖线
-- 耗时格式化（`formatDuration`）：<1s → 整数毫秒（`640ms`）；<10s → 一位小数秒（`3.4s`）；≥10s → 整数秒（`12s`）。`durationMs` 缺省 → 同样整簇隐藏
-- 上下文只显示**百分比**（绝对值让位给累计消耗——百分比才是驱动「该开新会话了」的那个数）：`contextTokens ÷ contextWindow × 100`（四舍五入取整）
-- `contextWindow` 取管理端「模型上下文窗口（tokens）」（`GET /api/app-name` 的 `context_window`，缺省 128000），与 Pi 循环的 `model.contextWindow` **同源**——两处不一致会让条上写着 45% 而循环按另一套窗口判断
-
-## 上游 API 客户端（provider.ts）
-
-```
-POST {api_endpoint}/chat/completions
-  Headers: Content-Type, Authorization: Bearer {api_key}
-  Body: { model, messages, stream: true, max_tokens: 100000,
-          enable_thinking: <bool>, tools?: [...] }
-```
-
-- **思考模式**：透传 DashScope 兼容参数 `enable_thinking`；关闭时额外置 `thinking_budget: 0`（用于 Qwen3 等默认常开推理的模型彻底关掉思考阶段）。这两个字段不在 OpenAI 规范内：严格实现的端点会以 `400 UNKNOWN_FIELD` 拒绝整个请求，此时**去掉这两个字段原样重发一次**，并把该端点记入进程内缓存，后续请求不再携带；思考内容仍经 `delta.reasoning_content` 透传
-- **思考内容**：仅当 `thinkingMode` 为真时才 yield `thinking` 事件（读取 `delta.reasoning_content`）
-- **工具**：`ToolDefinition.input_schema` 映射为 OpenAI function 的 `parameters`
-- **tool_calls 聚合**：按 `index` 累积 `id`/`name`/`arguments`，`finish_reason` 到达时按 index 排序后一次性 yield
-- **超时**：`AbortController` 120 秒，`clearTimeout` 在收到响应头后立即执行
-- **流完整性**：reader 结束但既无 `[DONE]` 也无 `finish_reason` → 抛异常
-- **容错**：跳过无法解析的 JSON 行；非 2xx 响应读取正文抛错
-
-## 外部依赖
-
-- OpenAI 兼容的 Chat Completions API（流式 + function calling + 可选多模态）
-- Pi Agent Core（`@earendil-works/pi-agent-core`）：多轮工具调用循环框架
-- 附件解析能力见 `module-file-attachment.md`
+不适用：现有契约中的边界条件已并入「行为」与「约束」章节。
 
 ## 验收标准
 
@@ -530,3 +544,8 @@ POST {api_endpoint}/chat/completions
 - 强制重试自己的消息 → 走既有回退 + 重发路线
 - AI 消息（含群聊 / 世界模拟）不出现「强制重试」；QQ 群全部消息只保留复制
 - 生成中编辑 / 重试不可点击；内联编辑时右击输入框出现系统原生菜单而非消息菜单
+
+## 完成定义
+
+- 如何判定已完成：「验收标准」全部满足，且「架构与代码对应」中的入口文件与测试仍存在。
+- 双向对齐自检：上对齐 `docs/ARCHITECTURE.md`「核心模块」中对应职责；下对齐上述源码入口与测试。

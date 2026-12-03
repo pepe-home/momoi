@@ -1,19 +1,61 @@
 # Spec — 对话管理（Conversation）
 
-## 概述
+## 要构建什么
+
+### 概述
 
 对话管理模块负责对话的 CRUD 操作，按用户隔离对话数据，支持对话的创建、列表、详情查看、重命名、归档（软删除）、搜索，以及从任意消息处回退。会话分组（工作区）的完整契约见 `docs/specs/module-workspace.md`。
 
-## 涉及文件
+## 架构与代码对应
+
+### 涉及文件
 
 | 文件 | 职责 |
 |---|---|
 | `apps/server/src/routes/conversations.ts` | REST API 路由 |
-| `apps/server/src/db.ts` | 数据库连接和迁移 |
-| `apps/server/src/schema.ts` | Drizzle ORM 表定义 |
+| `apps/server/src/db/index.ts` / `apps/server/src/db/ddl.ts` | 数据库连接与迁移 |
+| `apps/server/src/db/schema.sqlite.ts` | Drizzle ORM 表定义 |
 | `apps/server/src/middleware/userAuth.ts` | 用户 JWT 认证中间件（从 HttpOnly Cookie `momoi_token` 提取 JWT） |
 
-## 接口契约
+### 数据库 Schema
+
+```sql
+CREATE TABLE conversations (
+  id TEXT PRIMARY KEY,                    -- UUID
+  user_id TEXT NOT NULL DEFAULT '',       -- 用户名
+  title TEXT NOT NULL DEFAULT '新对话',    -- 对话标题
+  agent_id TEXT NOT NULL DEFAULT '',      -- 关联的 Agent ID
+  type TEXT NOT NULL DEFAULT 'direct',    -- 对话类型：'direct' 或 'group'
+  created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+  updated_at INTEGER NOT NULL DEFAULT (unixepoch()),
+  deleted_at INTEGER,                     -- 软删除时间戳，null 表示未删除
+  workspace_id TEXT                       -- 创建时锁定的分组工作区；null = 未分组；永不 UPDATE
+);
+CREATE INDEX idx_conversations_user ON conversations(user_id, updated_at);
+
+CREATE TABLE messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+  role TEXT NOT NULL CHECK(role IN ('user','assistant','system','tool')),
+  content TEXT NOT NULL DEFAULT '',
+  thinking TEXT,
+  tool_calls TEXT,
+  tool_call_id TEXT,
+  suggestions TEXT,
+  attachments TEXT,
+  agent_id TEXT,                         -- 发送消息的 Agent ID（群聊中区分发言人）
+  created_at INTEGER NOT NULL DEFAULT (unixepoch())
+);
+CREATE INDEX idx_messages_conv ON messages(conversation_id, created_at);
+```
+
+## 行为
+
+会话列表、搜索、详情、未读计数、重命名与软删除的实际语义见「输入 / 输出」中的端点契约；跨用户隔离、软删过滤与级联清理等约束见「约束」。
+
+## 输入 / 输出
+
+### 接口契约
 
 ### 通用要求
 
@@ -145,39 +187,9 @@
 **响应**：`{ "success": true }`。后续对话从 DB 重新装配历史，因此修改会自然影响
 「未来 AI 看到的历史」。
 
-## 数据库 Schema
+## 约束
 
-```sql
-CREATE TABLE conversations (
-  id TEXT PRIMARY KEY,                    -- UUID
-  user_id TEXT NOT NULL DEFAULT '',       -- 用户名
-  title TEXT NOT NULL DEFAULT '新对话',    -- 对话标题
-  agent_id TEXT NOT NULL DEFAULT '',      -- 关联的 Agent ID
-  type TEXT NOT NULL DEFAULT 'direct',    -- 对话类型：'direct' 或 'group'
-  created_at INTEGER NOT NULL DEFAULT (unixepoch()),
-  updated_at INTEGER NOT NULL DEFAULT (unixepoch()),
-  deleted_at INTEGER,                     -- 软删除时间戳，null 表示未删除
-  workspace_id TEXT                       -- 创建时锁定的分组工作区；null = 未分组；永不 UPDATE
-);
-CREATE INDEX idx_conversations_user ON conversations(user_id, updated_at);
-
-CREATE TABLE messages (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
-  role TEXT NOT NULL CHECK(role IN ('user','assistant','system','tool')),
-  content TEXT NOT NULL DEFAULT '',
-  thinking TEXT,
-  tool_calls TEXT,
-  tool_call_id TEXT,
-  suggestions TEXT,
-  attachments TEXT,
-  agent_id TEXT,                         -- 发送消息的 Agent ID（群聊中区分发言人）
-  created_at INTEGER NOT NULL DEFAULT (unixepoch())
-);
-CREATE INDEX idx_messages_conv ON messages(conversation_id, created_at);
-```
-
-## 行为约束
+### 行为约束
 
 1. **用户隔离**：所有查询都带 `user_id` 过滤条件
 2. **软删除**：`DELETE` 操作设置 `deleted_at` 时间戳，不物理删除记录。查询时附加 `deleted_at IS NULL` 条件
@@ -186,9 +198,18 @@ CREATE INDEX idx_messages_conv ON messages(conversation_id, created_at);
 5. **排序**：列表按 `updated_at` 降序，消息按 `created_at` 升序
 6. **群聊创建**：`POST /api/conversations` 支持 `type: 'group'` 和 `agent_ids` 参数，创建对话后写入 `group_conversation_agents` 关联表
 
+## 边界条件
+
+不适用：现有契约中的边界条件已并入「行为」与「约束」章节。
+
 ## 验收标准
 
 1. 用户 A 无法通过任何端点读取或修改用户 B 的对话
 2. 删除对话后其消息仍保留在库中（软删除），查询时被过滤
 3. 回退后再次 `GET` 该对话，被删消息及其后续均不存在，时间戳早于回退点的消息保持原顺序
 4. 迁移对已存在的旧库能补齐新列（`agent_id`、`type`、`deleted_at`、`agent_id` on messages）
+
+## 完成定义
+
+- 如何判定已完成：「验收标准」全部满足，且「架构与代码对应」中的入口文件与测试仍存在。
+- 双向对齐自检：上对齐 `docs/ARCHITECTURE.md`「核心模块」中对应职责；下对齐上述源码入口与测试。

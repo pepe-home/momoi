@@ -1,6 +1,8 @@
 # Spec — WorkBuddy 上游
 
-## 概述
+## 要构建什么
+
+### 概述
 
 网关的第二种上游类型：管理员在「后台 → 网关 → 上游类型」选择 **WorkBuddy** 后，
 Momoi 不再使用自配置的 OpenAI 兼容端点，而是把对话请求转发到 WorkBuddy 官方网关
@@ -14,7 +16,9 @@ Momoi 不再使用自配置的 OpenAI 兼容端点，而是把对话请求转发
 扫码确认后服务端完成 OIDC 回跳并直接换取 accessToken —— **全过程不需要任何浏览器**。
 二维码获取失败时面板提供「复制登录页链接」的最终回退。
 
-## 涉及文件
+## 架构与代码对应
+
+### 涉及文件
 
 | 文件 | 职责 |
 |---|---|
@@ -32,7 +36,9 @@ Momoi 不再使用自配置的 OpenAI 兼容端点，而是把对话请求转发
 | `apps/web/src/components/admin/tabs/GatewaySettings.tsx` | 上游类型选择（custom / workbuddy） |
 | `apps/web/src/components/admin/AdminPanelMain.tsx` | 右上角动作随上游类型切换（仅自配置时显示「从环境变量加载」，WorkBuddy 时不显示） |
 
-## 登录流程
+## 行为
+
+### 登录流程
 
 ```
 POST /api/admin/workbuddy/login
@@ -73,7 +79,7 @@ POST /api/admin/workbuddy/login
 - 微信扫码长轮询的 `wx_errcode=404` 映射为 `scanned`，面板显示「已扫码，请在手机上确认」
 - 登录会话 5 分钟超时
 
-## 凭证存储与轮换
+### 凭证存储与轮换
 
 - 落库键：`workbuddy_credential`；加密密钥：`workbuddy_store_key`（首次使用生成）
 - 信封格式：`aesgcm:v1:<iv>:<tag>:<ciphertext>`（base64url），明文不落库、不上 wire
@@ -84,7 +90,26 @@ POST /api/admin/workbuddy/login
 - 巡检不以「当前是否选中 WorkBuddy」为前提：只要本地有凭证就续期，防止
   「已登录但尚未保存配置」期间凭证悄悄过期
 
-## 可选环境变量
+### 模型目录
+
+- 来源：`GET {WORKBUDDY_BASE_URL}{WORKBUDDY_MODELS_PATH}`，响应 `{ data: { models: [{ id, name, vendor, tags }] } }`
+- 身份头与对话转发共用 `headers.ts`；目录请求用 `Accept: application/json`，不带对话链路头
+- 401/403 与转发同语义：强制续期后重试一次
+- 过滤 `tags` 含 `text-to-image` 的模型，去重后返回（契约见 `module-agent.md` 的「模型目录与选择」）
+- 目录拉取失败不影响 Agent 编辑：接口降级为 `models: []` + `warning`，前端回退手动填写
+- 目录不做缓存：每次打开 Agent 表单重新拉取，避免展示套餐已移除的模型
+
+### 转发行为
+
+- 始终以上游流式请求（网关非流式返回 `400 / code 11101`）；Momoi 的
+  `streamChatCompletion` 本就是流式，SSE 解析与工具调用聚合完全复用
+- 不发送 `enable_thinking` / `thinking_budget`（非 WorkBuddy 规范字段）
+- 上游 401/403：强制续期后重试一次；仍失败则把上游响应交给既有错误链路
+- 无凭证：抛 `AI_UPSTREAM_ERROR`，提示管理员到网关页登录
+
+## 输入 / 输出
+
+### 可选环境变量
 
 协议适配用的覆盖项（通常无需设置；WorkBuddy 客户端升级时才可能需要调整）：
 
@@ -105,24 +130,7 @@ POST /api/admin/workbuddy/login
 | `WORKBUDDY_WECHAT_IDP_HINT` | `weixinwebchat` | 强制走微信扫码身份提供商 |
 | `WORKBUDDY_MODELS_PATH` | `/v2/enterprises/personal/models` | 云端模型目录路径（Agent 表单的模型下拉） |
 
-## 模型目录
-
-- 来源：`GET {WORKBUDDY_BASE_URL}{WORKBUDDY_MODELS_PATH}`，响应 `{ data: { models: [{ id, name, vendor, tags }] } }`
-- 身份头与对话转发共用 `headers.ts`；目录请求用 `Accept: application/json`，不带对话链路头
-- 401/403 与转发同语义：强制续期后重试一次
-- 过滤 `tags` 含 `text-to-image` 的模型，去重后返回（契约见 `module-agent.md` 的「模型目录与选择」）
-- 目录拉取失败不影响 Agent 编辑：接口降级为 `models: []` + `warning`，前端回退手动填写
-- 目录不做缓存：每次打开 Agent 表单重新拉取，避免展示套餐已移除的模型
-
-## 转发行为
-
-- 始终以上游流式请求（网关非流式返回 `400 / code 11101`）；Momoi 的
-  `streamChatCompletion` 本就是流式，SSE 解析与工具调用聚合完全复用
-- 不发送 `enable_thinking` / `thinking_budget`（非 WorkBuddy 规范字段）
-- 上游 401/403：强制续期后重试一次；仍失败则把上游响应交给既有错误链路
-- 无凭证：抛 `AI_UPSTREAM_ERROR`，提示管理员到网关页登录
-
-## 接口契约
+### 接口契约
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
@@ -133,7 +141,9 @@ POST /api/admin/workbuddy/login
 
 全部端点位于 `adminAuthMiddleware` 之后（`/api/admin/workbuddy*`）。
 
-## 行为约束
+## 约束
+
+### 行为约束
 
 1. **token 永不下发**：状态与日志只包含 uid / 昵称 / 时间戳与 token 存在性
 2. **凭证全局唯一**：与 `api_key` 同级，一次登录全站生效
@@ -141,6 +151,10 @@ POST /api/admin/workbuddy/login
 4. **失败可恢复**：续期失败只影响 WorkBuddy 上游，切回 `custom` 不受影响
 5. **模型名由管理员指定**：Agent 表单的模型下拉来自云端目录；目录外模型选「自定义」
    手动填写，`model` 仍是 WorkBuddy 模型 ID（如 `glm-5.3`）
+
+## 边界条件
+
+不适用：现有契约中的边界条件已并入「行为」与「约束」章节。
 
 ## 验收标准
 
@@ -152,3 +166,8 @@ POST /api/admin/workbuddy/login
 - 二维码获取失败时，`qr_state=unavailable`，面板显示写入错误提示，提供**复制登录页链接按钮**与「在浏览器中打开登录页」链接作为最终回退
 - 服务端重启后无需重新登录；access token 临近过期时表内凭证自动更新（refresh token 轮换）
 - 退出登录后状态回到「未登录」，对话请求给出「请先登录」的可读错误
+
+## 完成定义
+
+- 如何判定已完成：「验收标准」全部满足，且「架构与代码对应」中的入口文件与测试仍存在。
+- 双向对齐自检：上对齐 `docs/ARCHITECTURE.md`「核心模块」中对应职责；下对齐上述源码入口与测试。

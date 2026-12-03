@@ -1,6 +1,8 @@
 # Spec — QQ 绑定与聊天（QQ Bot Binding & Chat）
 
-## 概述
+## 要构建什么
+
+### 概述
 
 QQ 绑定系统让用户把自己在 [QQ 开放平台](https://q.qq.com)（q.qq.com）创建的个人机器人的 **AppID + AppSecret** 填入 Momoi，实现「在 QQ 里私聊 / 群聊机器人继续和 AI 对话」。核心链路为：网页端填写凭证 → 服务端校验（获取 access_token）→ 为该用户建立 WebSocket 网关长连接（出站连接，无需公网 IP）→ C2C 私聊 / 群 @机器人消息推送到达 → 桥接到 AI 对话引擎生成回复 → 统一一次性发送回复（无流式）。群聊需用户在绑定时或绑定后手动开启 `group_enabled` 开关。
 
@@ -10,17 +12,19 @@ QQ 绑定系统让用户把自己在 [QQ 开放平台](https://q.qq.com)（q.qq.
 
 **手写最小协议客户端**：不引入 `@tencent-connect/qqbot-nodejs` SDK（完整框架过重），协议事实逆向自其 v1.0.4 源码，仅实现所需子集（token、C2C/群发送、WS 网关）。唯一新增依赖为 `ws`（发送网关 WS；自定义 User-Agent 头所需，且已在依赖树中）。
 
-## 涉及文件
+## 架构与代码对应
+
+### 涉及文件
 
 | 文件 | 职责 |
 |---|---|
-| `apps/server/src/schema.ts` / `schema.pg.ts` | `qqBindings` 表定义（Drizzle ORM，双方言） |
-| `apps/server/src/db.ts` | `qq_bindings` 迁移 SQL（SQLite / PostgreSQL 双方言） |
+| `apps/server/src/db/schema.sqlite.ts` / `schema.pg.ts` | `qqBindings` 表定义（Drizzle ORM，双方言） |
+| `apps/server/src/db/ddl.ts` / `pg.ts` | `qq_bindings` 迁移 SQL（SQLite / PostgreSQL 双方言） |
 | `apps/server/src/routes/qq.ts` | QQ 绑定 REST API（查询、绑定/换绑、解绑） |
-| `apps/server/src/qq/api.ts` | QQ 开放平台 REST 协议纯函数客户端（token 缓存、发 C2C 文本、发群文本、网关地址） |
-| `apps/server/src/qq/gateway.ts` | WS 网关连接状态机（心跳、IDENTIFY/RESUME、关闭码策略重连；处理 C2C_MESSAGE_CREATE 与 GROUP_AT_MESSAGE_CREATE） |
-| `apps/server/src/qq/manager.ts` | per-user 连接注册表（启停/重启/启动恢复；连线 onGroupMessage 回调） |
-| `apps/server/src/qq/chat.ts` | QQ 消息处理核心（去重、跨渠道锁、C2C 路由 + 群聊懒创建会话、统一单次回发） |
+| `apps/server/src/im/qq/api.ts` | QQ 开放平台 REST 协议纯函数客户端（token 缓存、发 C2C 文本、发群文本、网关地址） |
+| `apps/server/src/im/qq/gateway.ts` | WS 网关连接状态机（心跳、IDENTIFY/RESUME、关闭码策略重连；处理 C2C_MESSAGE_CREATE 与 GROUP_AT_MESSAGE_CREATE） |
+| `apps/server/src/im/qq/manager.ts` | per-user 连接注册表（启停/重启/启动恢复；连线 onGroupMessage 回调） |
+| `apps/server/src/im/qq/chat.ts` | QQ 消息处理核心（去重、跨渠道锁、C2C 路由 + 群聊懒创建会话、统一单次回发） |
 | `apps/server/src/im/locks.ts` | 跨渠道共享 per-user 锁（微信/QQ 消息串行化） |
 | `apps/server/src/index.ts` | 服务启动时挂载路由并调用 `initQqBots()` 恢复连接 |
 | `apps/server/src/routes/conversations.ts` | 软删会话时调用 `unbindConversationQq()` 清除路由（保留凭证） |
@@ -29,7 +33,7 @@ QQ 绑定系统让用户把自己在 [QQ 开放平台](https://q.qq.com)（q.qq.
 | `apps/web/src/components/chat/WechatBindPanel.tsx` | 微信绑定面板（原 WechatBindDialog 去 Dialog 壳） |
 | `apps/web/src/components/chat/QqBindPanel.tsx` | QQ 绑定面板（凭证表单 / 已绑定视图） |
 
-## 数据模型
+### 数据模型
 
 ### qq_bindings
 
@@ -92,67 +96,18 @@ CREATE INDEX IF NOT EXISTS idx_qq_group_conv_app ON qq_group_conversations(app_i
 - **软删自愈**：若映射指向的会话已被软删，下次消息到达时清理旧映射并重新创建会话
 - **群独立路由**：C2C 私聊走 `qqBindings.conversation_id`，群聊走 `qq_group_conversations`——两者路由完全隔离
 
-## API 契约
+### 附录：协议速查表（逆向自 qqbot-nodejs@1.0.4）
 
-所有端点均需 `userAuthMiddleware`（用户 JWT 认证）。
+- **Token**：`POST https://bots.qq.com/app/getAppAccessToken`，body `{appId, clientSecret}` → `{access_token, expires_in≈7200}`；缓存提前刷新 `min(5min, ttl/3)`。
+- **REST**：base `https://api.sgroup.qq.com`，头 `Authorization: QQBot <token>`；C2C 文本 `POST /v2/users/{openid}/messages` `{content, msg_type:0, msg_seq, msg_id}`；群文本 `POST /v2/groups/{group_openid}/messages`；网关 `GET /gateway`。
+- **msg_seq**：`(Date.now()%1e8 ^ rand(65536)) % 65536`。
+- **WS**：op 0/1/2/6/7/9/10/11；IDENTIFY `{token:"QQBot <token>", intents:1<<25, shard:[0,1]}`；RESUME `{token, session_id, seq}`；心跳 `d=lastSeq`。
+- **C2C_MESSAGE_CREATE 载荷**：`{id, content, author.user_openid, timestamp}`。
+- **GROUP_AT_MESSAGE_CREATE 载荷**：`{id, content, author: {member_openid, username}, group_openid, timestamp}`。content 已由平台自动剥离 @bot 前缀。
 
-### GET /api/qq/bind -- 查询绑定状态
+## 行为
 
-**响应**：
-
-```json
-// 未绑定
-{ "bound": false }
-
-// 已绑定
-{
-  "bound": true,
-  "app_id": "102345678",
-  "bound_at": 1726123456,
-  "conversation_id": "目标会话 UUID（未锚定时省略）",
-  "status": "connected",
-  "error_code": "QQ_CONNECTION_FAILED（最近连接错误，无则省略）",
-  "error_detail": "网关错误详情（无则省略）",
-  "group_enabled": false,
-  "ws_connected": true
-}
-```
-
-`ws_connected` 来自 manager 内存态（连接是否 READY/RESUMED）；DB 是绑定权威，服务重启后 WS 态自动重建。
-
-### POST /api/qq/bind -- 绑定 / 换绑
-
-**请求**：
-
-```json
-{
-  "conv_id": "可选 - 目标会话 ID",
-  "app_id": "可选 - 机器人 AppID",
-  "app_secret": "可选 - 机器人 AppSecret",
-  "group_enabled": "可选 - 是否启用群聊支持（boolean）"
-}
-```
-
-**行为**（per-user `withNamedLock('qq-bind:'+userId)` 串行化）：
-
-1. `conv_id` 校验同微信：归属当前用户、未软删（否则 404；不再拒绝 group 类型）。
-2. **携带凭证**（`app_id` 与 `app_secret` 必须成对，缺一 400）：
-   - 调 `getAccessToken()` 校验凭证（fail-fast，失败返回 400 带原因，不落库不起连接）；
-   - upsert 绑定行：写凭证、`conversation_id = conv_id || 既有值`、`group_enabled`、`status='connected'`、清 `error`；
-   - `restartBotForUser(userId)` 重建 WS 连接（旧连接停止）。
-3. **不携带凭证**：
-   - 有 `conv_id`：仅更新 `conversation_id`（换绑会话，无需动连接）；
-   - 仅 `group_enabled`（无 `conv_id` 无凭证）：仅更新 `group_enabled` toggle（即时生效，无需重启连接）。
-
-**响应**：`{ "success": true }`（凭证校验失败：400 `{ "code": "QQ_CREDENTIALS_INVALID", "params": { "detail": "<上游错误摘要>" } }`）
-
-### DELETE /api/qq/bind -- 解绑
-
-**行为**：`stopBotForUser(userId)` 断开 WS 连接 + 删除绑定行。
-
-**响应**：`{ "success": true }`
-
-## 消息处理流程
+### 消息处理流程
 
 ### C2C 私聊
 
@@ -247,7 +202,75 @@ QQ 群成员 @机器人
 
 附加保护：连续 3 次 <5s 快断 → 强制冷却 60s。op 9 INVALID_SESSION：`d`=false 时清 session + 刷 token，3s 后重连。
 
-## 行为约束
+### 内部命令
+
+与微信完全一致：`/clear`、`/new`、`/reset`、`／clear` → 回复「会话已重置。」，不触发 AI 调用。
+
+## 输入 / 输出
+
+### API 契约
+
+所有端点均需 `userAuthMiddleware`（用户 JWT 认证）。
+
+### GET /api/qq/bind -- 查询绑定状态
+
+**响应**：
+
+```json
+// 未绑定
+{ "bound": false }
+
+// 已绑定
+{
+  "bound": true,
+  "app_id": "102345678",
+  "bound_at": 1726123456,
+  "conversation_id": "目标会话 UUID（未锚定时省略）",
+  "status": "connected",
+  "error_code": "QQ_CONNECTION_FAILED（最近连接错误，无则省略）",
+  "error_detail": "网关错误详情（无则省略）",
+  "group_enabled": false,
+  "ws_connected": true
+}
+```
+
+`ws_connected` 来自 manager 内存态（连接是否 READY/RESUMED）；DB 是绑定权威，服务重启后 WS 态自动重建。
+
+### POST /api/qq/bind -- 绑定 / 换绑
+
+**请求**：
+
+```json
+{
+  "conv_id": "可选 - 目标会话 ID",
+  "app_id": "可选 - 机器人 AppID",
+  "app_secret": "可选 - 机器人 AppSecret",
+  "group_enabled": "可选 - 是否启用群聊支持（boolean）"
+}
+```
+
+**行为**（per-user `withNamedLock('qq-bind:'+userId)` 串行化）：
+
+1. `conv_id` 校验同微信：归属当前用户、未软删（否则 404；不再拒绝 group 类型）。
+2. **携带凭证**（`app_id` 与 `app_secret` 必须成对，缺一 400）：
+   - 调 `getAccessToken()` 校验凭证（fail-fast，失败返回 400 带原因，不落库不起连接）；
+   - upsert 绑定行：写凭证、`conversation_id = conv_id || 既有值`、`group_enabled`、`status='connected'`、清 `error`；
+   - `restartBotForUser(userId)` 重建 WS 连接（旧连接停止）。
+3. **不携带凭证**：
+   - 有 `conv_id`：仅更新 `conversation_id`（换绑会话，无需动连接）；
+   - 仅 `group_enabled`（无 `conv_id` 无凭证）：仅更新 `group_enabled` toggle（即时生效，无需重启连接）。
+
+**响应**：`{ "success": true }`（凭证校验失败：400 `{ "code": "QQ_CREDENTIALS_INVALID", "params": { "detail": "<上游错误摘要>" } }`）
+
+### DELETE /api/qq/bind -- 解绑
+
+**行为**：`stopBotForUser(userId)` 断开 WS 连接 + 删除绑定行。
+
+**响应**：`{ "success": true }`
+
+## 约束
+
+### 行为约束
 
 1. **C2C + 群聊**：处理 `C2C_MESSAGE_CREATE`（始终）与 `GROUP_AT_MESSAGE_CREATE`（仅 `group_enabled` 开启时）。频道事件静默忽略。
 2. **无 sender 校验（C2C）**：个人机器人未发布态私聊者必然是用户本人（1:1:1 模型），不存储不校验 openid 归属。
@@ -269,9 +292,9 @@ QQ 群成员 @机器人
 18. **群聊不启用跨会话记忆**：群聊的 `userId` 是机器人绑定者而非群内发言者，注入会把绑定者的私人记忆投放到群里（多真人均可见、无法撤回），写入会把群成员的事记到绑定者名下——因此 QQ 群聊**既不注入也不写入**（`save_memory` 工具不暴露，工具执行层另有兜底拒绝，见 `module-memory.md` D-M06）；C2C 私聊照常启用记忆。
 19. **状态条统计**：回复落库后广播 `stats` 事件（网页端状态条实时更新）并写入会话累计（账单口径，`lib/stats-store.ts`）——IM 侧的消耗同样计入「整个会话」，否则绑定 IM 的会话在网页端会显示偏小的数。见 `module-chat.md`〈会话状态条〉。
 
-## 内部命令
+## 边界条件
 
-与微信完全一致：`/clear`、`/new`、`/reset`、`／clear` → 回复「会话已重置。」，不触发 AI 调用。
+不适用：现有契约中的边界条件已并入「行为」与「约束」章节。
 
 ## 验收标准
 
@@ -294,11 +317,7 @@ QQ 群成员 @机器人
 17. 双渠道正交：微信与 QQ 同时绑定同一会话，两边交替发消息全部串行有序路由。
 18. 改名 / 删用户 → 连接 key 更换 / 停止，无幽灵连接。
 
-## 附录：协议速查表（逆向自 qqbot-nodejs@1.0.4）
+## 完成定义
 
-- **Token**：`POST https://bots.qq.com/app/getAppAccessToken`，body `{appId, clientSecret}` → `{access_token, expires_in≈7200}`；缓存提前刷新 `min(5min, ttl/3)`。
-- **REST**：base `https://api.sgroup.qq.com`，头 `Authorization: QQBot <token>`；C2C 文本 `POST /v2/users/{openid}/messages` `{content, msg_type:0, msg_seq, msg_id}`；群文本 `POST /v2/groups/{group_openid}/messages`；网关 `GET /gateway`。
-- **msg_seq**：`(Date.now()%1e8 ^ rand(65536)) % 65536`。
-- **WS**：op 0/1/2/6/7/9/10/11；IDENTIFY `{token:"QQBot <token>", intents:1<<25, shard:[0,1]}`；RESUME `{token, session_id, seq}`；心跳 `d=lastSeq`。
-- **C2C_MESSAGE_CREATE 载荷**：`{id, content, author.user_openid, timestamp}`。
-- **GROUP_AT_MESSAGE_CREATE 载荷**：`{id, content, author: {member_openid, username}, group_openid, timestamp}`。content 已由平台自动剥离 @bot 前缀。
+- 如何判定已完成：「验收标准」全部满足，且「架构与代码对应」中的入口文件与测试仍存在。
+- 双向对齐自检：上对齐 `docs/ARCHITECTURE.md`「核心模块」中对应职责；下对齐上述源码入口与测试。

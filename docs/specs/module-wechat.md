@@ -1,25 +1,29 @@
 # Spec — 微信绑定与聊天（WeChat Binding & Chat）
 
-## 概述
+## 要构建什么
+
+### 概述
 
 微信绑定系统让用户通过扫码将微信与 Momoi 账号绑定，实现「在微信里和 AI 聊天」。核心链路为：网页端发起绑定（生成二维码 / 轮询扫码状态）→ 微信扫码确认 → 微信消息到达后经过轮询器拉取 → 桥接到 AI 对话引擎生成回复 → 通过 iLink API 将回复发回微信。
 
 系统基于**单表 `wechat_bindings`**（合并设计，非双表），以 `user_id` 为主键，一行承载：Bot 通道凭证（`bot_token`）、微信身份（`wechat_user_id`）、路由目标（`conversation_id`）、轮询游标（`updates_buf`）、会话健康状态（`session_expired`）以及绑定锚点意图（`pending_conversation_id`）。
 
-## 涉及文件
+## 架构与代码对应
+
+### 涉及文件
 
 | 文件 | 职责 |
 |---|---|
-| `apps/server/src/schema.ts` | `wechatBindings` 表定义（Drizzle ORM schema） |
-| `apps/server/src/db.ts` | `wechat_bindings` 迁移 SQL（SQLite / PostgreSQL 双方言） |
+| `apps/server/src/db/schema.sqlite.ts` | `wechatBindings` 表定义（Drizzle ORM schema） |
+| `apps/server/src/db/ddl.ts` / `pg.ts` | `wechat_bindings` 迁移 SQL（SQLite / PostgreSQL 双方言） |
 | `apps/server/src/routes/wechat.ts` | 微信绑定 REST API（绑定、状态轮询、解绑） |
-| `apps/server/src/wechat/ilink.ts` | iLink Bot 协议客户端（轮询消息、发送回复、解析入站消息） |
-| `apps/server/src/wechat/poller.ts` | 微信消息轮询器（setInterval 定时遍历所有已绑定用户） |
-| `apps/server/src/wechat/chat.ts` | 微信消息处理核心（路由到 AI、去重、并发锁、内部命令） |
+| `apps/server/src/im/wechat/ilink.ts` | iLink Bot 协议客户端（轮询消息、发送回复、解析入站消息） |
+| `apps/server/src/im/wechat/poller.ts` | 微信消息轮询器（setInterval 定时遍历所有已绑定用户） |
+| `apps/server/src/im/wechat/chat.ts` | 微信消息处理核心（路由到 AI、去重、并发锁、内部命令） |
 | `apps/server/src/index.ts` | 服务启动时调用 `startWechatPoller()` |
 | `apps/server/src/routes/conversations.ts` | 软删/硬删会话时调用 `unbindConversationWechat()` 自动解绑 |
 
-## 数据模型
+### 数据模型
 
 ### wechat_bindings
 
@@ -53,141 +57,9 @@ CREATE TABLE IF NOT EXISTS wechat_bindings (
 - `pending_conversation_id` 是临时意图：POST /bind 写入，扫码确认后转移到 `conversation_id` 并清空。若中间目标会话被删除，确认时校验失败返回 "expired"。
 - `conversation_id` 是路由权威：消息到达时直接读取该列定位目标会话；换绑时覆盖该列即完成路由转移。
 
-## API 契约
+## 行为
 
-所有端点均需 `userAuthMiddleware`（用户 JWT 认证）。
-
-### GET /api/wechat/bind -- 查询绑定状态
-
-**请求**：无 body。
-
-**响应**：
-
-```json
-// 已绑定（bot_token 非空）
-{
-  "bound": true,
-  "wechat_user_id": "微信用户 iLink ID",
-  "bound_at": 1726123456,
-  "conversation_id": "目标会话 UUID 或 null",
-  "session_expired": false
-}
-
-// 未绑定（无绑定行或 bot_token 为空）
-{
-  "bound": false
-}
-```
-
-**逻辑**：若绑定行不存在或 `bot_token` 为空（占位行），返回 `bound: false`。
-
-### POST /api/wechat/bind -- 发起绑定
-
-**请求**：
-
-```json
-{
-  "conv_id": "可选 - 目标会话 ID"
-}
-```
-
-**行为**：
-
-1. 若 `conv_id` 存在，校验会话属于当前用户、未被软删除、类型非 `group`（群聊不可绑定微信）。不满足返回 404/400。
-2. 调用 iLink `/ilink/bot/get_bot_qrcode?bot_type=3` 获取二维码。
-3. 若已有绑定行：更新 `pending_conversation_id` 为 `targetConvId`（换绑意图）。
-4. 若无绑定行：插入占位行（`bot_token=''`, `wechat_user_id=''`, `conversation_id=''`），`pending_conversation_id` 写入目标会话 ID。
-5. 服务端用 `qrcode_img_content`（liteapp URL）生成 QR Code Data URI 返回前端。
-
-**响应**：
-
-```json
-{
-  "qrcode_id": "iLink qrcode 标识",
-  "qrcode_page_url": "liteapp URL（微信扫码跳转）",
-  "qrcode_data_uri": "data:image/png;base64,...",
-  "expires_at": 1726123456789
-}
-```
-
-### GET /api/wechat/bind/status -- 轮询扫码状态
-
-**请求**：`?qrcode_id=xxx`
-
-**响应**：
-
-```json
-// 等待扫码
-{ "status": "wait" }
-
-// 扫码已确认
-{ "status": "confirmed" }
-
-// 二维码已过期
-{ "status": "expired" }
-
-// 目标会话已被删除（绑定失败）
-{ "status": "expired", "code": "WECHAT_CONV_DELETED" }
-```
-
-**确认逻辑**（`status === 'confirmed'` 且含 `bot_token`）：
-
-1. **Per-user 锁**（`withBindingLock`）：串行化同一用户的并发确认，防止 bot_token / conversation_id 被交叉覆盖。
-2. 查询当前绑定行。
-3. 若行存在：
-   - `targetConvId` = `pending_conversation_id || conversation_id`（优先意图锚点，回退到已有目标）。
-   - 校验目标会话仍存活且属于当前用户；不满足则返回 `expired`。
-   - 更新绑定行：写入 `bot_token`、`wechat_user_id`、`conversation_id`（覆盖转移）、清空 `updates_buf` / `session_expired` / `pending_conversation_id`、刷新 `created_at`。
-4. 若行不存在（目标会话被删导致占位行被 `unbindConversationWechat` 清理）：拒绝确认，返回 `expired`。
-
-**覆盖转移**：路由权威是 `conversation_id` 本身。换绑时直接写入新的 `conversation_id`，旧会话不再收到微信消息。无需额外的"转移"步骤。
-
-### DELETE /api/wechat/bind -- 解绑
-
-**行为**：删除 `wechat_bindings` 中该用户的绑定行。`bot_token` 一并清除，重新绑定需重新扫码。
-
-**响应**：
-
-```json
-{ "success": true }
-```
-
-### 绑定锁（bindingLocks）
-
-```typescript
-const bindingLocks = new Map<string, Promise<void>>()
-
-async function withBindingLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
-  while (bindingLocks.has(key)) {
-    await bindingLocks.get(key)
-  }
-  const promise = fn()
-  bindingLocks.set(key, promise.then(
-    () => { bindingLocks.delete(key) },
-    () => { bindingLocks.delete(key) },
-  ) as unknown as Promise<void>)
-  return promise
-}
-```
-
-Per-user Promise 链，防止两个并发的扫码确认交叉覆盖对方的 `bot_token` / `conversation_id`。
-
-### 会话删除联动（unbindConversationWechat）
-
-```typescript
-// apps/server/src/routes/conversations.ts
-export async function unbindConversationWechat(userId: string, conversationId: string): Promise<void> {
-  const binding = await db.select().from(wechatBindings)
-    .where(eq(wechatBindings.user_id, userId)).get()
-  if (binding && binding.conversation_id === conversationId) {
-    await db.delete(wechatBindings).where(eq(wechatBindings.user_id, userId)).run()
-  }
-}
-```
-
-软删或硬删会话时调用：若绑定目标正好是该会话，删除整条绑定行。轮询器亦有自愈逻辑——若发现绑定指向已删除的会话，同样清理绑定行。
-
-## 微信消息处理流程
+### 微信消息处理流程
 
 ```
 微信用户发消息
@@ -325,7 +197,156 @@ const delay = Math.pow(2, attempt) * 1000
 - `message_state: 2`（FINISH -- 缺失会导致服务端不投递）
 - `client_id`：随机 16 进制字符串（截取自 UUID v4 的前 16 个 hex 字符）
 
-## 行为约束
+### 内部命令
+
+| 命令 | 别名 | 行为 |
+|---|---|---|
+| `/clear` | -- | 回复 "会话已重置。" |
+| `/new` | -- | 回复 "会话已重置。" |
+| `/reset` | -- | 回复 "会话已重置。" |
+| `／clear` | 全角斜杠 | 回复 "会话已重置。" |
+
+命令在消息到达后、AI 调用前解析。当前实现为纯提示回复，不重置数据库状态——路由权威是 binding 行的 `conversation_id`，用户在微信端无法切换会话。若需在微信内真正重置上下文，需在网页端解除绑定后重新绑定新会话。
+
+## 输入 / 输出
+
+### API 契约
+
+所有端点均需 `userAuthMiddleware`（用户 JWT 认证）。
+
+### GET /api/wechat/bind -- 查询绑定状态
+
+**请求**：无 body。
+
+**响应**：
+
+```json
+// 已绑定（bot_token 非空）
+{
+  "bound": true,
+  "wechat_user_id": "微信用户 iLink ID",
+  "bound_at": 1726123456,
+  "conversation_id": "目标会话 UUID 或 null",
+  "session_expired": false
+}
+
+// 未绑定（无绑定行或 bot_token 为空）
+{
+  "bound": false
+}
+```
+
+**逻辑**：若绑定行不存在或 `bot_token` 为空（占位行），返回 `bound: false`。
+
+### POST /api/wechat/bind -- 发起绑定
+
+**请求**：
+
+```json
+{
+  "conv_id": "可选 - 目标会话 ID"
+}
+```
+
+**行为**：
+
+1. 若 `conv_id` 存在，校验会话属于当前用户、未被软删除、类型非 `group`（群聊不可绑定微信）。不满足返回 404/400。
+2. 调用 iLink `/ilink/bot/get_bot_qrcode?bot_type=3` 获取二维码。
+3. 若已有绑定行：更新 `pending_conversation_id` 为 `targetConvId`（换绑意图）。
+4. 若无绑定行：插入占位行（`bot_token=''`, `wechat_user_id=''`, `conversation_id=''`），`pending_conversation_id` 写入目标会话 ID。
+5. 服务端用 `qrcode_img_content`（liteapp URL）生成 QR Code Data URI 返回前端。
+
+**响应**：
+
+```json
+{
+  "qrcode_id": "iLink qrcode 标识",
+  "qrcode_page_url": "liteapp URL（微信扫码跳转）",
+  "qrcode_data_uri": "data:image/png;base64,...",
+  "expires_at": 1726123456789
+}
+```
+
+### GET /api/wechat/bind/status -- 轮询扫码状态
+
+**请求**：`?qrcode_id=xxx`
+
+**响应**：
+
+```json
+// 等待扫码
+{ "status": "wait" }
+
+// 扫码已确认
+{ "status": "confirmed" }
+
+// 二维码已过期
+{ "status": "expired" }
+
+// 目标会话已被删除（绑定失败）
+{ "status": "expired", "code": "WECHAT_CONV_DELETED" }
+```
+
+**确认逻辑**（`status === 'confirmed'` 且含 `bot_token`）：
+
+1. **Per-user 锁**（`withBindingLock`）：串行化同一用户的并发确认，防止 bot_token / conversation_id 被交叉覆盖。
+2. 查询当前绑定行。
+3. 若行存在：
+   - `targetConvId` = `pending_conversation_id || conversation_id`（优先意图锚点，回退到已有目标）。
+   - 校验目标会话仍存活且属于当前用户；不满足则返回 `expired`。
+   - 更新绑定行：写入 `bot_token`、`wechat_user_id`、`conversation_id`（覆盖转移）、清空 `updates_buf` / `session_expired` / `pending_conversation_id`、刷新 `created_at`。
+4. 若行不存在（目标会话被删导致占位行被 `unbindConversationWechat` 清理）：拒绝确认，返回 `expired`。
+
+**覆盖转移**：路由权威是 `conversation_id` 本身。换绑时直接写入新的 `conversation_id`，旧会话不再收到微信消息。无需额外的"转移"步骤。
+
+### DELETE /api/wechat/bind -- 解绑
+
+**行为**：删除 `wechat_bindings` 中该用户的绑定行。`bot_token` 一并清除，重新绑定需重新扫码。
+
+**响应**：
+
+```json
+{ "success": true }
+```
+
+### 绑定锁（bindingLocks）
+
+```typescript
+const bindingLocks = new Map<string, Promise<void>>()
+
+async function withBindingLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  while (bindingLocks.has(key)) {
+    await bindingLocks.get(key)
+  }
+  const promise = fn()
+  bindingLocks.set(key, promise.then(
+    () => { bindingLocks.delete(key) },
+    () => { bindingLocks.delete(key) },
+  ) as unknown as Promise<void>)
+  return promise
+}
+```
+
+Per-user Promise 链，防止两个并发的扫码确认交叉覆盖对方的 `bot_token` / `conversation_id`。
+
+### 会话删除联动（unbindConversationWechat）
+
+```typescript
+// apps/server/src/routes/conversations.ts
+export async function unbindConversationWechat(userId: string, conversationId: string): Promise<void> {
+  const binding = await db.select().from(wechatBindings)
+    .where(eq(wechatBindings.user_id, userId)).get()
+  if (binding && binding.conversation_id === conversationId) {
+    await db.delete(wechatBindings).where(eq(wechatBindings.user_id, userId)).run()
+  }
+}
+```
+
+软删或硬删会话时调用：若绑定目标正好是该会话，删除整条绑定行。轮询器亦有自愈逻辑——若发现绑定指向已删除的会话，同样清理绑定行。
+
+## 约束
+
+### 行为约束
 
 1. **会话锚定**：POST /bind 时可通过 `conv_id` 指定目标会话；扫码确认后消息路由到该会话。未指定时复用已有 `conversation_id`（换绑不改变目标）。
 2. **覆盖转移**：路由权威是 `conversation_id` 列。换绑时写入新目标即完成转移，旧会话不再收到消息。无需额外转移步骤。
@@ -347,16 +368,9 @@ const delay = Math.pow(2, attempt) * 1000
 18. **服务端生成 QR Code**：`qrcode_img_content`（liteapp URL）由服务端用 `qrcode` 库生成 Data URI，浏览器无需直接访问 liteapp.weixin.qq.com。
 19. **状态条统计**：回复落库后广播 `stats` 事件（网页端状态条实时更新）并写入会话累计（账单口径，`lib/stats-store.ts`）——IM 侧的消耗同样计入「整个会话」，否则绑定 IM 的会话在网页端会显示偏小的数。见 `module-chat.md`〈会话状态条〉。
 
-## 内部命令
+## 边界条件
 
-| 命令 | 别名 | 行为 |
-|---|---|---|
-| `/clear` | -- | 回复 "会话已重置。" |
-| `/new` | -- | 回复 "会话已重置。" |
-| `/reset` | -- | 回复 "会话已重置。" |
-| `／clear` | 全角斜杠 | 回复 "会话已重置。" |
-
-命令在消息到达后、AI 调用前解析。当前实现为纯提示回复，不重置数据库状态——路由权威是 binding 行的 `conversation_id`，用户在微信端无法切换会话。若需在微信内真正重置上下文，需在网页端解除绑定后重新绑定新会话。
+不适用：现有契约中的边界条件已并入「行为」与「约束」章节。
 
 ## 验收标准
 
@@ -380,3 +394,8 @@ const delay = Math.pow(2, attempt) * 1000
 18. 服务启动后轮询器自动运行，无需手动启动。
 19. 服务端生成 QR Code Data URI，前端无需直连 liteapp 域名。
 20. 换绑后旧会话消息队列中排队的消息不会路由到新会话（binding 行的 conversation_id 已变更，旧队列中的消息自然路由到新目标）。
+
+## 完成定义
+
+- 如何判定已完成：「验收标准」全部满足，且「架构与代码对应」中的入口文件与测试仍存在。
+- 双向对齐自检：上对齐 `docs/ARCHITECTURE.md`「核心模块」中对应职责；下对齐上述源码入口与测试。

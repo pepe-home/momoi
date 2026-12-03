@@ -1,16 +1,20 @@
 # Spec — Agent 系统（Agent）
 
-## 概述
+## 要构建什么
+
+### 概述
 
 Agent 是独立配置的 AI 角色，每个 Agent 拥有独立的模型、系统提示词、头像和角色。系统内置默认 Agent 和中立 Agent，管理员可增删自定义 Agent。对话通过 `agent_id` 关联 Agent，群聊通过 `group_conversation_agents` 关联多个 Agent。
 
-## 涉及文件
+## 架构与代码对应
+
+### 涉及文件
 
 | 文件 | 职责 |
 |---|---|
 | `packages/shared/src/types.ts` | Agent 类型定义 |
 | `packages/shared/src/constants.ts` | 默认 Agent 常量（名称、ID、模型、提示词） |
-| `apps/server/src/schema.ts` | agents 表 Drizzle 定义 + group_conversation_agents 关联表 |
+| `apps/server/src/db/schema.sqlite.ts` | agents 表 Drizzle 定义 + group_conversation_agents 关联表 |
 | `apps/server/src/lib/config.ts` | Agent CRUD 函数 + `bootstrapAgents()` 引导逻辑 |
 | `apps/server/src/routes/admin.ts` | Agent 管理 API 端点 |
 | `apps/server/src/ai/models.ts` | 上游模型目录聚合（custom / workbuddy） |
@@ -18,7 +22,7 @@ Agent 是独立配置的 AI 角色，每个 Agent 拥有独立的模型、系统
 | `apps/web/src/components/admin/tabs/AgentManager.tsx` | Agent 管理面板前端组件 |
 | `apps/web/src/components/admin/tabs/ModelPicker.tsx` | 模型下拉（目录 + 自定义输入） |
 
-## 数据模型
+### 数据模型
 
 ### Agent 接口
 
@@ -53,7 +57,7 @@ CREATE TABLE agents (
 );
 ```
 
-Drizzle 定义（`apps/server/src/schema.ts`）：
+Drizzle 定义（`apps/server/src/db/schema.sqlite.ts`）：
 
 ```typescript
 export const agents = sqliteTable('agents', {
@@ -84,7 +88,7 @@ export const groupConversationAgents = sqliteTable('group_conversation_agents', 
 - 外键级联删除：删除对话或 Agent 时自动清理关联记录
 - `sort_order` 控制 Agent 在群聊中的排序
 
-## 常量定义
+### 常量定义
 
 | 常量 | 值 | 说明 |
 |---|---|---|
@@ -94,7 +98,9 @@ export const groupConversationAgents = sqliteTable('group_conversation_agents', 
 | `NEUTRAL_AGENT_NAME` | `'中立 Agent'` | 中立 Agent 显示名称 |
 | `NEUTRAL_AGENT_ID` | `'neutral-agent'` | 中立 Agent 固定 ID |
 
-## Agent 角色
+## 行为
+
+### Agent 角色
 
 ### 默认 Agent（role: 'default'）
 
@@ -115,7 +121,7 @@ export const groupConversationAgents = sqliteTable('group_conversation_agents', 
   - 仅可修改 `model` 和 `system_prompt`
 - 用途：无限演算模式中生成追问（`follow_up` 事件）、每轮回复完成后的追问建议（`suggestions` 事件，单聊与群聊通用，无限模式除外）及群聊每轮开始前的参与成员裁决（静默，无 SSE 事件）；中立 Agent 本身不在群成员名册内
 
-## 引导逻辑
+### 引导逻辑
 
 `bootstrapAgents()` 在服务启动时（`index.ts`）调用，执行流程：
 
@@ -131,9 +137,9 @@ bootstrapAgents()
 - 中立 Agent 的 system_prompt、avatar、standing_art 为空，复用默认 Agent 的模型
 - 引导仅执行一次（所需 Agent 均存在时跳过），后续管理员通过 CRUD 管理
 
-## Agent CRUD
+### Agent CRUD
 
-所有函数位于 `apps/server/src/config.ts`，均返回 `Promise`。
+所有函数位于 `apps/server/src/lib/config.ts`，均返回 `Promise`。
 
 ### listAgents()
 
@@ -211,7 +217,77 @@ export async function deleteAgent(id: string): Promise<boolean>
 - 中立 Agent 删除保护在路由层实现（`deleteAgent` 函数本身不区分角色）
 - 删除成功返回 `true`
 
-## API 端点
+### 立绘（standing_art）
+
+除头像外，每个非中立 Agent 可配置一张**立绘**——用于单聊聊天区上半部分展示的角色大图。
+
+### 字段语义
+
+- `standing_art`: `string`，空串表示未配置。取值与 `avatar` 同构：base64 data URL 或 http(s) URL。
+- 图床开关（`use_external_image_hosting`，默认开）开启时，保存阶段的 data URL 会转 CDN，只存短 URL。
+- **中立 Agent 不可配置**：路由层 `delete body.standing_art`，配置导入层也会忽略（warning）。
+- 配置导入导出：`standing_art` 在 `AGENT_KEYS` 白名单内，随 Agent 段导出/导入；非法值（非 data:image / 非 http(s)）拒绝并报 `CONFIG_IMPORT_BAD_IMAGE_URL`（`params.field = 'standing_art'`）。
+
+### 展示规则
+
+| 条件 | 行为 |
+|---|---|
+| 单聊 + 当前 Agent 有立绘 + **已有对话** | 立绘排版区贯穿 top-bar 底到视窗底，**只显示上部 40%** 并在下缘渐隐；消息区从 40% 处开始滚动 |
+| 单聊 + **新会话（空态）** | 不显示立绘，保持原有居中布局 |
+| 单聊 + 未配置立绘 | 完全走原有全屏滚动布局（零差异） |
+| 群聊 / 世界模拟 | 不展示立绘（无唯一「当前角色」） |
+
+- 立绘**独立占据空间**：消息气泡不可能浮于立绘之上（消息滚动区的顶部被硬性约束在分割线以下）。
+- 按 **cover** 渲染：自动扫描图片 alpha 通道，求出非空像素团的包围盒，把它的**上沿对齐 top-bar 底部（60px）、下沿对齐视窗底**——图片自带的透明留白会被裁掉，人物从头顶到脚底贯穿整段排版区（见下方「渲染算法」）。
+- 排版区 = 从 top-bar 底到视窗底；但**只显示这块区域的上部 40%**，且下缘带**渐隐**（`mask-image` 渐变，终点精确落在 40% 线上，与消息区顶对齐）。
+- 不加柔边遮罩：cover 填充后已无非空留白，遮罩只会让边缘发虚、削掉头顶。
+- 小屏（`isMobile`，即视口宽 < 768）高度为 `min(40%, max(180px, calc(100% - 420px)))`——保证下方消息区不少于 ~420px；桌面为 `clamp(220px, 40%, 520px)`。
+- 立绘加载失败时仅不渲染图片，占位空间保留，避免布局跳变。
+
+### 渲染算法（`StandingArt.tsx`）
+
+1. 用 canvas 采样图片（长边缩到 512px），逐行扫描 alpha > 16 的像素，得到内容包围盒 `top/bottom`；
+2. 缩放比 `scale = 排版区高 / 内容高` —— 内容上沿贴 top-bar 底部、下沿贴视窗底；宽度溢出由 `overflow: hidden` 左右裁切，不足则两侧留空；
+3. 水平居中内容，垂直方向 `y = -内容顶 × scale`。
+
+**边界情况**：
+- **跨域污染**：图床（`cloudflareimg.cdn.sn`）不返回 CORS 头，因此**不能**设 `crossOrigin='anonymous'`（会导致图片直接加载失败）。不设时图片正常显示，但跨域画布被污染、`getImageData` 抛 `SecurityError` —— 此时降级为标准 cover（取宽高缩放比更大者铺满容器并居中）。
+- 整张图全透明、解码失败：同样走整图 cover 降级。
+- 加载失败（404 等）：只隐藏图片，占位空间保留，不引起布局跳变。
+
+> 注意：看到的构图取决于立绘图本身。图里画的是全身，就会完整显示全身；只画上半身，则上半身撑满立绘区。
+
+布局实现细节见 `docs/specs/module-chat.md` 的「单聊立绘布局」章节。
+
+### 模型目录与选择
+
+Agent 表单的「模型」是下拉框，打开表单时调用 `GET /api/admin/gateway/models`（`adminAuthMiddleware`）获取**当前上游派发**的模型目录：
+
+| 上游类型 | 目录来源 |
+|---|---|
+| `custom` | `GET {api_endpoint}/models`（OpenAI 兼容；`api_key` 非空时带 `Authorization: Bearer …`） |
+| `workbuddy` | WorkBuddy 云端目录 `GET {WORKBUDDY_BASE_URL}/v2/enterprises/personal/models`（需已登录，401/403 强制续期后重试一次） |
+
+**响应**：
+```json
+{
+  "source": "workbuddy",
+  "models": [
+    { "id": "glm-5.3", "name": "GLM-5.3", "vendor": "GLM" }
+  ],
+  "warning": "not_logged_in",
+  "detail": "目录拉取失败时的上游原始错误摘要（排查用）"
+}
+```
+
+- 归一化：去重、丢弃空 id、过滤 `tags` 含 `text-to-image` 的模型；`name` 与 `id` 相同时省略
+- **失败不报错**：目录拉取异常一律返回 `models: []` + `warning`（`not_logged_in` / `upstream_error`），下拉回退为手动输入——模型选择不能成为保存 Agent 的前置条件
+- 前端 `ModelPicker`：目录为空、或当前模型不在目录内时自动切到「自定义」输入框；当前值命中目录则显示为选中项；右上角刷新按钮重新拉取
+- 保存仍只提交 `agent.model` 字符串，服务端不校验模型是否在目录内（上游可能随时增删模型，历史 Agent 必须始终可编辑）
+
+## 输入 / 输出
+
+### API 端点
 
 所有端点挂载于 `/api/admin/agents`，需管理员权限（用户 JWT + `ADMIN` 名单校验，`adminAuthMiddleware`）。
 
@@ -310,75 +386,9 @@ export async function deleteAgent(id: string): Promise<boolean>
 
 **响应**：`{ "success": true }`
 
-## 立绘（standing_art）
+## 约束
 
-除头像外，每个非中立 Agent 可配置一张**立绘**——用于单聊聊天区上半部分展示的角色大图。
-
-### 字段语义
-
-- `standing_art`: `string`，空串表示未配置。取值与 `avatar` 同构：base64 data URL 或 http(s) URL。
-- 图床开关（`use_external_image_hosting`，默认开）开启时，保存阶段的 data URL 会转 CDN，只存短 URL。
-- **中立 Agent 不可配置**：路由层 `delete body.standing_art`，配置导入层也会忽略（warning）。
-- 配置导入导出：`standing_art` 在 `AGENT_KEYS` 白名单内，随 Agent 段导出/导入；非法值（非 data:image / 非 http(s)）拒绝并报 `CONFIG_IMPORT_BAD_IMAGE_URL`（`params.field = 'standing_art'`）。
-
-### 展示规则
-
-| 条件 | 行为 |
-|---|---|
-| 单聊 + 当前 Agent 有立绘 + **已有对话** | 立绘排版区贯穿 top-bar 底到视窗底，**只显示上部 40%** 并在下缘渐隐；消息区从 40% 处开始滚动 |
-| 单聊 + **新会话（空态）** | 不显示立绘，保持原有居中布局 |
-| 单聊 + 未配置立绘 | 完全走原有全屏滚动布局（零差异） |
-| 群聊 / 世界模拟 | 不展示立绘（无唯一「当前角色」） |
-
-- 立绘**独立占据空间**：消息气泡不可能浮于立绘之上（消息滚动区的顶部被硬性约束在分割线以下）。
-- 按 **cover** 渲染：自动扫描图片 alpha 通道，求出非空像素团的包围盒，把它的**上沿对齐 top-bar 底部（60px）、下沿对齐视窗底**——图片自带的透明留白会被裁掉，人物从头顶到脚底贯穿整段排版区（见下方「渲染算法」）。
-- 排版区 = 从 top-bar 底到视窗底；但**只显示这块区域的上部 40%**，且下缘带**渐隐**（`mask-image` 渐变，终点精确落在 40% 线上，与消息区顶对齐）。
-- 不加柔边遮罩：cover 填充后已无非空留白，遮罩只会让边缘发虚、削掉头顶。
-- 小屏（`isMobile`，即视口宽 < 768）高度为 `min(40%, max(180px, calc(100% - 420px)))`——保证下方消息区不少于 ~420px；桌面为 `clamp(220px, 40%, 520px)`。
-- 立绘加载失败时仅不渲染图片，占位空间保留，避免布局跳变。
-
-### 渲染算法（`StandingArt.tsx`）
-
-1. 用 canvas 采样图片（长边缩到 512px），逐行扫描 alpha > 16 的像素，得到内容包围盒 `top/bottom`；
-2. 缩放比 `scale = 排版区高 / 内容高` —— 内容上沿贴 top-bar 底部、下沿贴视窗底；宽度溢出由 `overflow: hidden` 左右裁切，不足则两侧留空；
-3. 水平居中内容，垂直方向 `y = -内容顶 × scale`。
-
-**边界情况**：
-- **跨域污染**：图床（`cloudflareimg.cdn.sn`）不返回 CORS 头，因此**不能**设 `crossOrigin='anonymous'`（会导致图片直接加载失败）。不设时图片正常显示，但跨域画布被污染、`getImageData` 抛 `SecurityError` —— 此时降级为标准 cover（取宽高缩放比更大者铺满容器并居中）。
-- 整张图全透明、解码失败：同样走整图 cover 降级。
-- 加载失败（404 等）：只隐藏图片，占位空间保留，不引起布局跳变。
-
-> 注意：看到的构图取决于立绘图本身。图里画的是全身，就会完整显示全身；只画上半身，则上半身撑满立绘区。
-
-布局实现细节见 `docs/specs/module-chat.md` 的「单聊立绘布局」章节。
-
-## 模型目录与选择
-
-Agent 表单的「模型」是下拉框，打开表单时调用 `GET /api/admin/gateway/models`（`adminAuthMiddleware`）获取**当前上游派发**的模型目录：
-
-| 上游类型 | 目录来源 |
-|---|---|
-| `custom` | `GET {api_endpoint}/models`（OpenAI 兼容；`api_key` 非空时带 `Authorization: Bearer …`） |
-| `workbuddy` | WorkBuddy 云端目录 `GET {WORKBUDDY_BASE_URL}/v2/enterprises/personal/models`（需已登录，401/403 强制续期后重试一次） |
-
-**响应**：
-```json
-{
-  "source": "workbuddy",
-  "models": [
-    { "id": "glm-5.3", "name": "GLM-5.3", "vendor": "GLM" }
-  ],
-  "warning": "not_logged_in",
-  "detail": "目录拉取失败时的上游原始错误摘要（排查用）"
-}
-```
-
-- 归一化：去重、丢弃空 id、过滤 `tags` 含 `text-to-image` 的模型；`name` 与 `id` 相同时省略
-- **失败不报错**：目录拉取异常一律返回 `models: []` + `warning`（`not_logged_in` / `upstream_error`），下拉回退为手动输入——模型选择不能成为保存 Agent 的前置条件
-- 前端 `ModelPicker`：目录为空、或当前模型不在目录内时自动切到「自定义」输入框；当前值命中目录则显示为选中项；右上角刷新按钮重新拉取
-- 保存仍只提交 `agent.model` 字符串，服务端不校验模型是否在目录内（上游可能随时增删模型，历史 Agent 必须始终可编辑）
-
-## 行为约束
+### 行为约束
 
 1. 默认 Agent 由 `bootstrapAgents()` 在首次启动时自动创建，无需手动配置
 2. 中立 Agent 不可删除、不可改名/换头像 —— 由路由层在 handler 内强制，而非 CRUD 函数层
@@ -388,6 +398,10 @@ Agent 表单的「模型」是下拉框，打开表单时调用 `GET /api/admin/
 6. 群聊对话通过 `group_conversation_agents` 关联多个 Agent，`sort_order` 控制排序
 7. 删除 Agent 时，`group_conversation_agents` 中的关联记录通过外键 `ON DELETE CASCADE` 自动清理
 8. Agent 删除后不影响已有对话历史（对话记录存储在 `messages` 表中，通过 `conversation_id` 关联，不直接依赖 Agent）
+
+## 边界条件
+
+不适用：现有契约中的边界条件已并入「行为」与「约束」章节。
 
 ## 验收标准
 
@@ -403,3 +417,8 @@ Agent 表单的「模型」是下拉框，打开表单时调用 `GET /api/admin/
 9. 编辑/创建 Agent 时模型为下拉框，选项来自当前上游派发的目录；选中即写入 `model`
 10. 目录拉取失败或需要目录外的模型名时，选「自定义」可手动填写并正常保存
 11. 已保存但不在当前目录内的模型（上游已下线 / 切换了上游）在编辑时仍可见、不被清空
+
+## 完成定义
+
+- 如何判定已完成：「验收标准」全部满足，且「架构与代码对应」中的入口文件与测试仍存在。
+- 双向对齐自检：上对齐 `docs/ARCHITECTURE.md`「核心模块」中对应职责；下对齐上述源码入口与测试。

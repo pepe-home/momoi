@@ -1,6 +1,8 @@
 # Spec — OIDC 第三方登录
 
-## 概述
+## 要构建什么
+
+### 概述
 
 OIDC 模块提供第三方身份提供商（IdP）登录能力，使用标准 **OpenID Connect Authorization Code Flow**。
 
@@ -21,7 +23,9 @@ OIDC 模块提供第三方身份提供商（IdP）登录能力，使用标准 **
 
 职责边界：服务端负责 OIDC 协议交互（discovery、跳转、code 换 token、id_token 验签、userinfo）与绑定管理；前端负责注册 UI。
 
-## 涉及文件
+## 架构与代码对应
+
+### 涉及文件
 
 | 文件 | 职责 |
 |---|---|
@@ -34,7 +38,7 @@ OIDC 模块提供第三方身份提供商（IdP）登录能力，使用标准 **
 | `apps/web/src/components/auth/OidcRegisterScreen.tsx` | 注册 UI（link / create 双 Tab） |
 | `packages/shared/src/types.ts` | `OidcProvider` 类型定义 |
 
-## 数据模型
+### 数据模型
 
 ### OidcProvider 配置结构
 
@@ -96,7 +100,9 @@ CREATE TABLE user_oidc_bindings (
 
 **唯一性**：`(provider_id, provider_user_id)` 唯一约束保证一个 OIDC 身份只绑定一个本地用户；一个本地用户可绑定多个 Provider。
 
-## Discovery
+## 行为
+
+### Discovery
 
 ### 拉取
 
@@ -122,7 +128,7 @@ GET ${issuer}/.well-known/openid-configuration
 - `clearDiscoveryCache()` 供测试与配置变更后强制刷新。
 - 不落库：discovery 是纯派生的远端元数据，落库会在多实例部署下产生陈旧副本。
 
-## id_token 验签
+### id_token 验签
 
 ### 算法选择
 
@@ -148,7 +154,9 @@ await jwtVerify(idToken, key, {
 - `sub` 必须非空，否则拒绝。
 - **不校验 `nonce`**：`oidc-dingtalk` 无状态，无法把 nonce 绑进 id_token（其 README 明确声明）；CSRF 由 state 独立承担。
 
-## API 契约
+## 输入 / 输出
+
+### API 契约
 
 ### GET /api/oidc/providers
 
@@ -285,7 +293,9 @@ OIDC 回调。核心决策点。
 
 ---
 
-## 安全考量
+## 约束
+
+### 安全考量
 
 ### State 防 CSRF
 
@@ -311,7 +321,7 @@ OIDC 回调。核心决策点。
 - `action=link` 要求提供已有账户 PIN——OIDC 绑定不能绕过 PIN 获取账户控制权。
 - 每次成功认证 / 绑定均更新 `users.last_login_at`。
 
-## 行为约束
+### 行为约束
 
 1. **一个 OIDC 身份只能绑定一个本地用户**：`(provider_id, provider_user_id)` 在代码与 DB 约束双重保证。
 2. **一个本地用户可以绑定多个 Provider**。
@@ -321,6 +331,10 @@ OIDC 回调。核心决策点。
 6. **注册与回调端点不挂认证中间件**：用户尚未持有 JWT 时调用，认证逻辑在 handler 内处理。
 7. **回调的 users 表存在性校验**：即使绑定存在，也必须确认用户行仍存在且未封禁。
 8. **可观测性**：所有失败路径经 URL 参数（`oidc_error_code`，可选 `oidc_error_detail`）向 SPA 报告。
+
+## 边界条件
+
+不适用：现有契约中的边界条件已并入「行为」与「约束」章节。
 
 ## 验收标准
 
@@ -360,3 +374,8 @@ OIDC 回调。核心决策点。
 
 - [ ] 旧库 `user_oauth_bindings` 数据完整迁移到 `user_oidc_bindings`。
 - [ ] 旧配置键 `oauth_providers` / `oauth_registration_open` 在升级后仍可读。
+
+## 完成定义
+
+- 如何判定已完成：「验收标准」全部满足，且「架构与代码对应」中的入口文件与测试仍存在。
+- 双向对齐自检：上对齐 `docs/ARCHITECTURE.md`「核心模块」中对应职责；下对齐上述源码入口与测试。

@@ -1,13 +1,30 @@
-# 模块：限流与配额
+# Spec — 限流与配额
 
-## 职责
+## 要构建什么
+
+### 职责
 
 回答两个问题：**单用户能发多快**（限流），以及**一个组织本周能花多少**（配额）。
 两者都是附加保护层，坏了不能让主链路停摆——所有失败路径一律**失败开放**。
 
 详细论证见 `docs/DECISIONS.md` D76（单实例约束）、D77（分桶限流与积分账本）。
 
-## 限流
+## 架构与代码对应
+
+### 涉及文件
+
+| 文件 | 职责 |
+|---|---|
+| `apps/server/src/middleware/requestGate.ts` | 普通桶 / 生成桶滑动窗口限流入口 |
+| `apps/server/src/lib/rateLimiter.ts` | PIN 失败 IP 封禁（登录侧） |
+| `apps/server/src/lib/quota.ts` | 周额度账本读写、积分换算与拦截 |
+| `apps/server/src/db/schema.sqlite.ts` / `schema.pg.ts` | `usage_ledger` 表定义 |
+| `apps/server/src/lib/config.ts` | `rate_limit_*` / `*_quota_mtok` 配置读取 |
+| `packages/shared/src/types.ts` | 额度与限流相关共享类型 |
+
+## 行为
+
+### 限流
 
 ### 分桶
 
@@ -40,7 +57,7 @@
 `429` + `{ code: 'RATE_LIMIT_EXCEEDED', params: { retry_after } }`，`retry_after` 为建议重试秒数
 （窗口内最早一条滑出所需时间）。
 
-## 配额
+### 配额
 
 ### 计量单位
 
@@ -107,7 +124,7 @@
 - `reset_at`：下周一零点的 epoch 秒，由**前端**按用户本地时区格式化
   （服务端时区可能与用户不同，后端 `toLocaleString()` 会给出错误时间）
 
-## 成本看板
+### 成本看板
 
 `GET /api/admin/stats/cost?days=7`，返回 `AdminCostBoard`：
 
@@ -124,7 +141,13 @@
 
 UI 位置：后台「审查」Tab 顶部。
 
-## 单实例约束
+## 输入 / 输出
+
+不适用：本模块没有独立的输入输出契约。
+
+## 约束
+
+### 单实例约束
 
 限流窗口、IM 锁、事件总线、配置缓存等共享状态**全部在进程内存**。
 本项目**只支持单实例部署**，详见 D76 与 `lib/process-state.ts`。
@@ -132,7 +155,11 @@ UI 位置：后台「审查」Tab 顶部。
 `warnIfMultiInstanceSuspected()` 在启动时检测 `NODE_APP_INSTANCE` / `PM2_INSTANCE_ID` / `PM_ID`，
 命中则打显式告警（不强制退出——自托管场景下误伤比放过更糟）。
 
-## 验收
+## 边界条件
+
+不适用：现有契约中的边界条件已并入「行为」与「约束」章节。
+
+## 验收标准
 
 - 阈值 3 时连发 6 次 → 前 3 次通过、后 3 次 `429`
 - 跨整分钟边界不打满新窗口（滑动窗口性质）
@@ -144,3 +171,8 @@ UI 位置：后台「审查」Tab 顶部。
 - `reset_at` 换算回本地时间为下周一 00:00
 - 1,234,567 token 显示为 1.23 积分（四舍五入到 2 位）
 - 积分随 token 数实时变化，不读取任何积分存储列
+
+## 完成定义
+
+- 如何判定已完成：「验收标准」全部满足，且「架构与代码对应」中的入口文件与测试仍存在。
+- 双向对齐自检：上对齐 `docs/ARCHITECTURE.md`「核心模块」中对应职责；下对齐上述源码入口与测试。
