@@ -21,7 +21,7 @@ import { checkAndRecord } from '../lib/requestGate.js'
 import { getConfig } from '../lib/config.js'
 import { ApiError } from '../lib/apiError.js'
 import { ErrCode } from '@momoi/shared/errors'
-import { getClientIp } from '../lib/rateLimiter.js'
+import { getClientIp, isLocalIp } from '../lib/rateLimiter.js'
 
 /** 不参与限流的路径（长连接） */
 function isExcluded(path: string): boolean {
@@ -32,6 +32,9 @@ function isExcluded(path: string): boolean {
 export function generateGateMiddleware() {
   return async (c: Context, next: Next) => {
     if (c.req.method !== 'POST') return next()
+    // 本地/内网请求不做限流（见 lib/rateLimiter.ts isLocalIp）
+    const ip = getClientIp(c)
+    if (isLocalIp(ip)) return next()
 
     let config
     try {
@@ -46,7 +49,7 @@ export function generateGateMiddleware() {
     const identities: string[] = []
     const userId = c.get('userId' as never) as string | undefined
     if (userId) identities.push(`u:${userId}`)
-    identities.push(`ip:${getClientIp(c)}`)
+    identities.push(`ip:${ip}`)
 
     const gate = checkAndRecord('generate', identities, limit)
     if (!gate.allowed) {
@@ -65,6 +68,9 @@ export function restGateMiddleware() {
     if (!path.startsWith('/api/') || isExcluded(path)) return next()
     // 生成桶自己记：这里跳过，避免同一请求被两个桶各记一次
     if (path === '/api/chat' || path.startsWith('/api/chat/')) return next()
+    // 本地/内网请求不做限流（见 lib/rateLimiter.ts isLocalIp）
+    const ip = getClientIp(c)
+    if (isLocalIp(ip)) return next()
 
     let config
     try {
@@ -78,7 +84,7 @@ export function restGateMiddleware() {
     if (limit <= 0) return next()
 
     // 入口记账：IP 维度（此时还拿不到 userId）。超限直接拒绝。
-    const gate = checkAndRecord('rest', [`ip:${getClientIp(c)}`], limit)
+    const gate = checkAndRecord('rest', [`ip:${ip}`], limit)
     if (!gate.allowed) {
       throw new ApiError(ErrCode.RATE_LIMIT_EXCEEDED, { retry_after: gate.retryAfterSec })
     }
