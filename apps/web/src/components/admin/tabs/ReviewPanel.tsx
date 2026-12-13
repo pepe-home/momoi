@@ -173,7 +173,9 @@ export function ReviewPanel() {
                       className={`border-t cursor-pointer hover:bg-muted/30 transition-colors ${expandedConvId === conv.id ? 'bg-muted/50' : ''}`}
                       onClick={() => handleRowClick(conv.id)}
                     >
-                      <td className="px-3 py-2">{conv.user_id || t('common.notAvailable')}</td>
+                      <td className="px-3 py-2 truncate max-w-[160px]" title={conv.user_id || undefined}>
+                        {conv.username || conv.user_id || t('common.notAvailable')}
+                      </td>
                       <td className="px-3 py-2 truncate max-w-[200px]">{conv.title}</td>
                       <td className="px-3 py-2 text-right">{conv.message_count}</td>
                       <td className="px-3 py-2 text-muted-foreground">{formatTime(conv.updated_at)}</td>

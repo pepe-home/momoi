@@ -614,7 +614,10 @@ export interface AdminStats {
 
 export interface AdminConversationRow {
   id: string
+  /** 稳定用户 id（UUID）；展示用 username，UUID 仅作 hover/排障 */
   user_id: string
+  /** 服务端 join users 得到的展示名；遗留/已删用户可能为 null */
+  username?: string | null
   title: string
   created_at: number
   updated_at: number
@@ -622,6 +625,8 @@ export interface AdminConversationRow {
 }
 
 export interface AdminUserRow {
+  /** 稳定用户 id（UUID）；用户名仅展示，hover 时显示该 id */
+  id: string
   username: string
   first_login_at: number | null
   last_login_at: number | null
