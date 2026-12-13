@@ -339,7 +339,18 @@ adminRoute.get('/stats/conversations', async (c) => {
     .orderBy(sql`${conversations.updated_at} desc`)
     .all()
 
-  return c.json({ conversations: rows })
+  // user_id 是稳定 UUID；展示层补 username，UUID 只用于 hover/排障。
+  const userRows = (await db.select({ id: users.id, username: users.username }).from(users).all()) as Array<{
+    id: string
+    username: string
+  }>
+  const nameById = new Map<string, string>(userRows.map((u) => [u.id, u.username]))
+  return c.json({
+    conversations: (rows as Array<{ user_id: string }>).map((r) => ({
+      ...r,
+      username: nameById.get(r.user_id) ?? null,
+    })),
+  })
 })
 
 // Statistics: get messages for a specific conversation
@@ -420,6 +431,7 @@ adminRoute.get('/users', async (c) => {
 
   return c.json({
     users: rows.map((r: typeof users.$inferSelect) => ({
+      id: r.id,
       username: r.username,
       first_login_at: r.first_login_at,
       last_login_at: r.last_login_at,

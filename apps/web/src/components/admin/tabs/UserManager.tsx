@@ -334,7 +334,7 @@ export const UserManager = forwardRef<UserManagerHandle>(function UserManager(_p
               <tbody>
                 {users.map((u) => (
                   <tr key={u.username} className="border-t">
-                    <td className="px-3 py-2 font-medium">{u.username}</td>
+                    <td className="px-3 py-2 font-medium" title={u.id}>{u.username}</td>
                     <td className="px-3 py-2 text-muted-foreground">
                       {u.oidc_providers.length > 0
                         ? u.oidc_providers.map((pid) => oidcProviders.find((p) => p.id === pid)?.name || pid).join(', ')
