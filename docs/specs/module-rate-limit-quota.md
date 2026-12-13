@@ -16,7 +16,7 @@
 | 文件 | 职责 |
 |---|---|
 | `apps/server/src/middleware/requestGate.ts` | 普通桶 / 生成桶滑动窗口限流入口 |
-| `apps/server/src/lib/rateLimiter.ts` | PIN 失败 IP 封禁（登录侧） |
+| `apps/server/src/lib/rateLimiter.ts` | 登录失败 IP 封禁（密码/PIN 共用） |
 | `apps/server/src/lib/quota.ts` | 周额度账本读写、积分换算与拦截 |
 | `apps/server/src/db/schema.sqlite.ts` / `schema.pg.ts` | `usage_ledger` 表定义 |
 | `apps/server/src/lib/config.ts` | `rate_limit_*` / `*_quota_mtok` 配置读取 |

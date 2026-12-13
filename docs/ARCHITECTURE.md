@@ -100,6 +100,6 @@
 - 会话软删除；`conversations.workspace_id` 创建时锁定、永不 UPDATE；工作区删除后成员会话悬空但沙箱仍锚定原目录（D50）。
 - 工具在会话沙盒 `data/workspaces/` 内执行；同工作区会话共享 `ws-<id>/`，未分组会话独享 `<convId>/`。
 - 提示词文本只在 `prompts/`，由片段注册表 + 分层组装生成；变更必须在黄金快照中显形（D47）。
-- 认证：PIN 使用 PBKDF2；JWT 只经 HttpOnly Cookie；管理员复用用户 JWT + `ADMIN` 名单；OIDC state 存 HttpOnly Cookie 防 CSRF。
+- 认证：homura auth（ADR-D78）——稳定 `users.id`，业务表一律关联 id；密码 scrypt + 旧 PIN 透明迁移；SessionManager 双 HttpOnly cookie（access + refresh rotate）；OIDC 走 homura `OidcClient`（state 存 TtlKv）；Passkey/FIDO2 多密钥与无用户名登录；管理员按 `ADMIN` username 名单。
 - 配额：生成入口按分桶限流 + 周 token 账本（μtoken 整数存储）拦截；账本纯追加，积分由 tokens 实时推算（D77）。
 - 数据库 Schema 见 `docs/architecture/database.md`；前端外壳见 `docs/architecture/frontend.md`；部署形态见 `docs/architecture/deployment.md`。

@@ -1,65 +1,53 @@
-import { randomBytes, pbkdf2Sync, timingSafeEqual } from 'crypto'
-import type { Context, Next } from 'hono'
-import { getCookie, setCookie } from 'hono/cookie'
-import { SignJWT, jwtVerify } from 'jose'
+/**
+ * 认证内核 —— homura auth 薄封装。
+ *
+ * - PasswordProvider（scrypt）+ UserStore/LinkStore/WebAuthn store 单例
+ * - SessionManager（HS256 短 JWT + opaque refresh rotate）
+ * - legacy PBKDF2 PIN 仅用于「首次登录透明迁移」到 scrypt 密码
+ * - momoiIdentityBridge：homura session claims（sub = 稳定 user id）→ 现有路由的
+ *   `c.get('userId')` / `c.get('username')`，并逐请求检查封禁
+ *
+ * 稳定 id：users.id 是身份锚点；业务表 user_id 全部关联它；username 仅登录/展示。
+ */
+import { pbkdf2Sync, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
+import type { Context, MiddlewareHandler, Next } from 'hono'
+import { setCookie } from 'hono/cookie'
 import { eq } from 'drizzle-orm'
+import {
+  PasswordProvider,
+  SessionManager,
+  createDrizzleOidcLinkStore,
+  createDrizzlePasswordStore,
+  createDrizzleSessionStore,
+  createDrizzleWebauthnCredentialStore,
+} from '@homurajs/auth'
+import type { LocalUser, OidcLinkStore, PasswordStore, UserStore } from '@homurajs/auth'
+import type { WebauthnCredentialStore } from '@homurajs/auth/webauthn'
+import { sessionMiddleware as homuraSessionMiddleware } from '@homurajs/auth/hono'
 import { ErrCode } from '@momoi/shared/errors'
 import { env } from './config.js'
 import { ApiError } from './apiError.js'
-import { db, settings, users } from '../db/index.js'
+import {
+  db,
+  settings,
+  users,
+} from '../db/index.js'
 import { STAND_ALONE } from './standalone.js'
+import { getDefaultNewUserQuota } from './quota.js'
 
 // ---- Admin membership ----
 
 /**
  * Admins are declared via the `ADMIN` env var (comma-separated usernames),
  * fixed for the process lifetime. There is no admin key and no separate
- * admin token: admin endpoints accept an ordinary user JWT and check
- * membership here on every request.
- * In stand-alone mode everyone is the fixed 'admin' user, so this is always
- * true (the admin panel is permanently enabled).
+ * admin token.
  */
 export function isAdmin(username: string): boolean {
   if (STAND_ALONE) return true
   return env.ADMIN.includes(username)
 }
 
-// ---- JWT signing secret ----
-
-const JWT_SECRET_KEY = 'jwt_secret'
-let cachedSecret: Uint8Array | null = null
-
-/**
- * JWT signing secret: `JWT_SECRET` from .env when provided; otherwise a random
- * 32-byte value generated on first boot and persisted in the settings table so
- * user tokens survive restarts without any required configuration.
- */
-async function getSecret(): Promise<Uint8Array> {
-  if (!cachedSecret) {
-    if (env.JWT_SECRET) {
-      cachedSecret = new TextEncoder().encode(env.JWT_SECRET)
-    } else {
-      const existing = await db.select().from(settings).where(eq(settings.key, JWT_SECRET_KEY)).get()
-      if (existing?.value) {
-        cachedSecret = new TextEncoder().encode(existing.value)
-      } else {
-        const generated = randomBytes(32).toString('hex')
-        await db.insert(settings).values({ key: JWT_SECRET_KEY, value: generated }).onConflictDoNothing().run()
-        const row = await db.select().from(settings).where(eq(settings.key, JWT_SECRET_KEY)).get()
-        cachedSecret = new TextEncoder().encode(row?.value || generated)
-      }
-    }
-  }
-  return cachedSecret
-}
-
-// ---- PIN hashing (PBKDF2) ----
-
-export function hashPin(pin: string, salt?: string): string {
-  const s = salt || randomBytes(16).toString('hex')
-  const hash = pbkdf2Sync(pin, s, 10000, 64, 'sha512').toString('hex')
-  return `${s}:${hash}`
-}
+// ---- Legacy PIN hashing (仅用于透明迁移) ----
 
 export function verifyPin(pin: string, stored: string): boolean {
   const [salt, hash] = stored.split(':')
@@ -68,129 +56,322 @@ export function verifyPin(pin: string, stored: string): boolean {
   return timingSafeEqual(check, Buffer.from(hash, 'hex'))
 }
 
-// ---- Admin middleware ----
+// ---- Session secret ----
+
+const JWT_SECRET_KEY = 'jwt_secret'
+let cachedSecret: string | null = null
 
 /**
- * Admin auth: verifies an ordinary user JWT, then checks that the username is
- * in the `ADMIN` list. 401 = missing/invalid token, 403 = valid user but not
- * an admin. Sets `userId` for downstream handlers.
+ * Session 签名密钥：`JWT_SECRET` 优先；否则首启生成 32 字节随机值并持久化到
+ * settings（重启复用）。SessionManager 要求 >= 32 字节。
  */
-export async function adminAuthMiddleware(c: Context, next: Next) {
-  // Stand-alone mode: no Momoi auth at all — identity is the fixed 'admin'.
-  if (STAND_ALONE) {
-    c.set('userId', 'admin')
-    await next()
-    return
+async function getSecretString(): Promise<string> {
+  if (cachedSecret) return cachedSecret
+  let secret: string
+  if (env.JWT_SECRET) {
+    secret = env.JWT_SECRET
+  } else {
+    const existing = await db.select().from(settings).where(eq(settings.key, JWT_SECRET_KEY)).get()
+    if (existing?.value) {
+      secret = existing.value
+    } else {
+      const generated = randomBytes(32).toString('hex')
+      await db.insert(settings).values({ key: JWT_SECRET_KEY, value: generated }).onConflictDoNothing().run()
+      const row = await db.select().from(settings).where(eq(settings.key, JWT_SECRET_KEY)).get()
+      secret = row?.value || generated
+    }
   }
-  const token = getAuthToken(c)
-  if (!token) {
-    throw new ApiError(ErrCode.UNAUTHORIZED)
+  if (secret.length < 32) {
+    throw new Error('JWT_SECRET 必须 >= 32 字节（HS256 强度要求）')
   }
-  const result = await verifyUserToken(token)
-  if (!result) {
-    throw new ApiError(ErrCode.AUTH_INVALID_TOKEN)
-  }
-  // 封禁即时生效：ADMIN 名单与 banned 是两个独立维度，都要拦。
-  if (await isUserBanned(result.username)) {
-    throw new ApiError(ErrCode.AUTH_INVALID_TOKEN)
-  }
-  if (!isAdmin(result.username)) {
-    throw new ApiError(ErrCode.AUTH_FORBIDDEN)
-  }
-  c.set('userId', result.username)
-  await next()
+  cachedSecret = secret
+  return secret
 }
 
-// ---- Token transport (HttpOnly Cookie only — no Bearer fallback) ----
+// ---- Momoi UserStore（users.id 为身份锚点）----
 
-export const AUTH_COOKIE = 'momoi_token'
+function toLocalUser(row: typeof users.$inferSelect): LocalUser {
+  return {
+    id: row.id,
+    username: row.username,
+    nickname: null,
+    avatarUrl: null,
+    createdAt: row.first_login_at * 1000,
+    updatedAt: row.last_login_at * 1000,
+  }
+}
 
-function isHttps(c: Context): boolean {
+export function createMomoiUserStore(): UserStore {
+  return {
+    async findById(id) {
+      const row = await db.select().from(users).where(eq(users.id, id)).get()
+      return row ? toLocalUser(row) : null
+    },
+    async findByUsername(username) {
+      const row = await db.select().from(users).where(eq(users.username, username)).get()
+      return row ? toLocalUser(row) : null
+    },
+    async create(input) {
+      if (!input.username) throw new Error('momoi user requires username')
+      const now = Math.floor(Date.now() / 1000)
+      const id = randomUUID()
+      await db.insert(users).values({
+        id,
+        username: input.username,
+        pin_hash: '',
+        first_login_at: now,
+        last_login_at: now,
+        banned: false,
+        weekly_quota_mtok: await getDefaultNewUserQuota(),
+      }).run()
+      return {
+        id,
+        username: input.username,
+        nickname: input.nickname ?? null,
+        avatarUrl: input.avatarUrl ?? null,
+        createdAt: now * 1000,
+        updatedAt: now * 1000,
+      }
+    },
+    async update(id) {
+      // momoi users 没有 nickname/avatar_url 列；只回读当前行保持接口兼容。
+      const row = await db.select().from(users).where(eq(users.id, id)).get()
+      if (!row) throw new Error('user 不存在: ' + id)
+      return toLocalUser(row)
+    },
+    async delete(id) {
+      await db.delete(users).where(eq(users.id, id)).run()
+    },
+  }
+}
+
+// ---- Auth bundle 单例 ----
+
+export interface MomoiAuthBundle {
+  sessions: SessionManager
+  password: PasswordProvider
+  userStore: UserStore
+  passwordStore: PasswordStore
+  linkStore: OidcLinkStore
+  credentialStore: WebauthnCredentialStore
+}
+
+let bundlePromise: Promise<MomoiAuthBundle> | null = null
+
+export function getAuthBundle(): Promise<MomoiAuthBundle> {
+  if (!bundlePromise) {
+    bundlePromise = (async () => {
+      const secret = await getSecretString()
+      const sessions = new SessionManager({ secret }, createDrizzleSessionStore(db))
+      const userStore = createMomoiUserStore()
+      const passwordStore = createDrizzlePasswordStore(db)
+      return {
+        sessions,
+        password: new PasswordProvider({ userStore, passwordStore }),
+        userStore,
+        passwordStore,
+        linkStore: createDrizzleOidcLinkStore(db),
+        credentialStore: createDrizzleWebauthnCredentialStore(db),
+      }
+    })()
+  }
+  return bundlePromise
+}
+
+export async function getSessions(): Promise<SessionManager> {
+  return (await getAuthBundle()).sessions
+}
+
+// ---- Cookie 传输 ----
+
+export function isHttps(c: Context): boolean {
   const proto = c.req.header('x-forwarded-proto') || new URL(c.req.url).protocol.replace(':', '')
   return proto === 'https'
 }
 
-function authCookieOptions(c: Context) {
-  return {
-    httpOnly: true, // invisible to JS — XSS cannot read/exfiltrate the token
-    sameSite: 'Lax' as const, // blocks cookies on cross-site POSTs (CSRF mitigation)
-    secure: isHttps(c), // only set Secure on HTTPS so plain-HTTP LAN deploys keep working
+/** 签发 homura 双 cookie（HttpOnly；HTTPS 自动加 Secure）。 */
+export async function setSessionCookies(
+  c: Context,
+  tokens: { accessToken: string; refreshToken: string },
+): Promise<void> {
+  const { sessions } = await getAuthBundle()
+  const names = sessions.cookies
+  const secure = isHttps(c)
+  setCookie(c, names.access, tokens.accessToken, {
+    httpOnly: true,
+    sameSite: 'Lax',
+    secure,
     path: '/',
+    maxAge: sessions.accessTokenTtlSec,
+  })
+  setCookie(c, names.refresh, tokens.refreshToken, {
+    httpOnly: true,
+    sameSite: 'Lax',
+    secure,
+    path: '/',
+    maxAge: sessions.refreshTokenTtlSec,
+  })
+}
+
+export async function clearSessionCookies(c: Context): Promise<void> {
+  const { sessions } = await getAuthBundle()
+  const names = sessions.cookies
+  const secure = isHttps(c)
+  setCookie(c, names.access, '', { httpOnly: true, secure, path: '/', maxAge: 0 })
+  setCookie(c, names.refresh, '', { httpOnly: true, secure, path: '/', maxAge: 0 })
+}
+
+/** 为已认证用户创建 session 并写 cookie。 */
+export async function loginUser(c: Context, user: LocalUser): Promise<void> {
+  const { sessions } = await getAuthBundle()
+  const tokens = await sessions.createSession({
+    sub: user.id,
+    nickname: user.nickname ?? undefined,
+    avatarUrl: user.avatarUrl ?? undefined,
+  })
+  await setSessionCookies(c, tokens)
+}
+
+// ---- 密码验证 + 旧 PIN 透明迁移 ----
+
+/**
+ * 验证 username + secret（密码或旧 PIN）。
+ *
+ * 规则：
+ * - 已有 scrypt 密码记录：只认密码，**不回退 PIN**（防降级）；
+ * - 无密码记录、但有 legacy pin_hash 且 PBKDF2 校验通过：把同一个 secret 写成
+ *   scrypt 密码（透明迁移），之后永久走 PasswordProvider；
+ * - 用户不存在：PasswordProvider 的假哈希路径负责时序均衡。
+ */
+export async function verifyUserSecret(
+  username: string,
+  secret: string,
+): Promise<LocalUser | null> {
+  const { password, userStore, passwordStore } = await getAuthBundle()
+  const verified = await password.verify(username, secret)
+  if (verified) return verified
+
+  const user = await userStore.findByUsername(username)
+  if (!user) return null
+  const record = await passwordStore.findByUserId(user.id)
+  if (record) return null // 密码存在但错误：不允许回退旧 PIN
+
+  const row = await db
+    .select({ pin_hash: users.pin_hash })
+    .from(users)
+    .where(eq(users.id, user.id))
+    .get()
+  if (row?.pin_hash && verifyPin(secret, row.pin_hash)) {
+    await password.setPassword(user.id, secret)
+    return user
   }
+  return null
 }
 
-/** Issue the JWT as an HttpOnly cookie. */
-export function setAuthCookie(c: Context, token: string) {
-  setCookie(c, AUTH_COOKIE, token, { ...authCookieOptions(c), maxAge: USER_TOKEN_TTL_SECONDS })
+// ---- 用户状态更新 ----
+
+export async function touchUserLogin(userId: string): Promise<void> {
+  const now = Math.floor(Date.now() / 1000)
+  await db.update(users).set({ last_login_at: now }).where(eq(users.id, userId)).run()
 }
 
-/** Clear the auth cookie (logout). */
-export function clearAuthCookie(c: Context) {
-  setCookie(c, AUTH_COOKIE, '', { ...authCookieOptions(c), maxAge: 0 })
+export async function touchUserActivity(userId: string): Promise<void> {
+  const now = Math.floor(Date.now() / 1000)
+  await db.update(users).set({ last_active_at: now }).where(eq(users.id, userId)).run()
 }
 
-/**
- * Extract the JWT from the HttpOnly cookie.  No Bearer fallback — the cookie
- * is the single source of truth for browser sessions, and curl / API scripts
- * should copy the cookie from the browser's DevTools or use a separate
- * machine-to-machine auth mechanism (out of scope).
- */
-export function getAuthToken(c: Context): string | null {
-  return getCookie(c, AUTH_COOKIE) || null
-}
-
-// ---- User JWT ----
-
-/**
- * User JWT lifetime: 14 days, kept alive by client-side auto-renewal
- * (`POST /api/user/refresh` once less than half its life remains) — a sliding
- * session. Active users never re-login; after 14 days of inactivity the token
- * expires and PIN login is required again.
- */
-export const USER_TOKEN_TTL_SECONDS = 14 * 24 * 60 * 60
-
-export async function signUserToken(username: string): Promise<{ token: string; expires_at: number }> {
-  const expires_at = Math.floor(Date.now() / 1000) + USER_TOKEN_TTL_SECONDS
-  const token = await new SignJWT({ role: 'user', sub: username })
-    .setProtectedHeader({ alg: 'HS256' })
-    .setIssuedAt()
-    // NOTE: jose treats a numeric argument as an ABSOLUTE epoch, not an offset —
-    // keep the relative form ('14d') in sync with USER_TOKEN_TTL_SECONDS.
-    .setExpirationTime('14d')
-    .sign(await getSecret())
-  return { token, expires_at }
-}
-
-export async function verifyUserToken(token: string): Promise<{ username: string } | null> {
-  try {
-    const { payload } = await jwtVerify(token, await getSecret())
-    if (payload.role !== 'user' || typeof payload.sub !== 'string') return null
-    return { username: payload.sub }
-  } catch {
-    return null
-  }
-}
-
-/**
- * 封禁即时生效检查。
- *
- * 为什么必须逐请求查库：JWT 是自包含的无状态凭证（D32 明确拒绝会话表），签发后
- * 无法从中吊销。此前 `verifyUserToken` 只验签不查 `banned`，导致管理员封禁用户后，
- * 该用户手上已签发的 token 仍能访问全部受保护 API 最长 14 天——唯一的止损手段是
- * 轮换 `JWT_SECRET`（会误伤所有用户）。
- *
- * 开销：`users.username` 是 TEXT 主键 → `WHERE username = ?` 走主键索引；
- * node:sqlite 是本地同步查询，单请求开销可忽略。刻意不加缓存——缓存窗口会直接
- * 削弱「即时生效」这一安全目标。
- *
- * 用户不存在时返回 false（不阻断）：缺失账号由后续逻辑判定，本函数只回答
- * 「已知用户是否被封禁」。
- */
-export async function isUserBanned(username: string): Promise<boolean> {
+export async function isUserBannedById(userId: string): Promise<boolean> {
   const row = await db
     .select({ banned: users.banned })
     .from(users)
-    .where(eq(users.username, username))
+    .where(eq(users.id, userId))
     .get()
   return row?.banned === true
+}
+
+// ---- 管理员中间件 ----
+
+/**
+ * Admin auth: 依赖全局 sessionMiddleware + momoiIdentityBridge 注入的
+ * userId/username；再检查 username 是否在 `ADMIN` 名单（401/403 语义不变）。
+ */
+export async function adminAuthMiddleware(c: Context, next: Next): Promise<void> {
+  if (!c.get('auth') && !STAND_ALONE) {
+    throw new ApiError(ErrCode.UNAUTHORIZED)
+  }
+  if (!c.get('userId')) {
+    throw new ApiError(ErrCode.AUTH_INVALID_TOKEN)
+  }
+  if (!isAdmin(c.get('username') ?? '')) {
+    throw new ApiError(ErrCode.AUTH_FORBIDDEN)
+  }
+  await next()
+}
+
+// ---- 身份桥接 ----
+
+interface MomoiIdentity {
+  id: string
+  username: string
+}
+
+let standAloneIdentity: MomoiIdentity | null = null
+
+async function getStandAloneIdentity(): Promise<MomoiIdentity | null> {
+  if (standAloneIdentity) return standAloneIdentity
+  const row = await db
+    .select({ id: users.id, username: users.username })
+    .from(users)
+    .where(eq(users.username, 'admin'))
+    .get()
+  standAloneIdentity = row ?? null
+  return standAloneIdentity
+}
+
+/**
+ * homura sessionMiddleware 之后运行：claims.sub（稳定 id）→ 现有路由的 userId/username。
+ * 封禁/用户不存在则不注入 → 受保护路由统一 401。
+ */
+export async function momoiIdentityBridge(c: Context, next: Next): Promise<void> {
+  if (STAND_ALONE) {
+    const identity = await getStandAloneIdentity()
+    if (identity) {
+      c.set('userId', identity.id)
+      c.set('username', identity.username)
+    }
+    await next()
+    return
+  }
+  const claims = c.get('auth')
+  if (claims) {
+    const row = await db
+      .select({ id: users.id, username: users.username, banned: users.banned })
+      .from(users)
+      .where(eq(users.id, claims.sub))
+      .get()
+    if (row && !row.banned) {
+      c.set('userId', row.id)
+      c.set('username', row.username)
+    }
+  }
+  await next()
+}
+
+let sessionMiddlewarePromise: Promise<MiddlewareHandler> | null = null
+
+/** 缓存 homura sessionMiddleware（secure 按请求判定）。 */
+export function getSessionMiddleware(): Promise<MiddlewareHandler> {
+  if (!sessionMiddlewarePromise) {
+    sessionMiddlewarePromise = getAuthBundle().then(({ sessions }) =>
+      homuraSessionMiddleware(sessions, { secure: (c) => isHttps(c) }),
+    )
+  }
+  return sessionMiddlewarePromise
+}
+
+declare module 'hono' {
+  interface ContextVariableMap {
+    userId: string
+    username: string
+  }
 }

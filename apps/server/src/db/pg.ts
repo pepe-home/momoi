@@ -8,6 +8,7 @@ export async function initPg(dbUrl: string, user: string, password: string) {
     console.error('[db] PostgreSQL driver not found. Install it with: pnpm add pg')
     throw err
   }
+  const { migrateAuthV1 } = await import('./migrate-auth.js')
 
   // Inject user/password into connection string if missing
   const parsed = new URL(dbUrl)
@@ -82,6 +83,7 @@ export async function initPg(dbUrl: string, user: string, password: string) {
     );
 
     CREATE TABLE IF NOT EXISTS users (
+      id TEXT,
       username TEXT PRIMARY KEY,
       pin_hash TEXT NOT NULL DEFAULT '',
       first_login_at INTEGER NOT NULL,
@@ -98,6 +100,47 @@ export async function initPg(dbUrl: string, user: string, password: string) {
       provider_user_id TEXT NOT NULL,
       created_at INTEGER NOT NULL,
       UNIQUE(provider_id, provider_user_id)
+    );
+
+    -- ── homura auth 表（列名与 @homurajs/auth stores 的原生 SQL 对齐）──
+    CREATE TABLE IF NOT EXISTS passwords (
+      user_id TEXT PRIMARY KEY,
+      password_hash TEXT NOT NULL,
+      created_at BIGINT NOT NULL,
+      updated_at BIGINT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS oidc_identity_links (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      provider TEXT NOT NULL,
+      provider_sub TEXT NOT NULL,
+      raw_profile TEXT,
+      created_at BIGINT NOT NULL,
+      UNIQUE(provider, provider_sub)
+    );
+
+    CREATE TABLE IF NOT EXISTS webauthn_credentials (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      public_key TEXT NOT NULL,
+      counter INTEGER NOT NULL,
+      device_type TEXT NOT NULL,
+      backed_up INTEGER NOT NULL,
+      transports TEXT,
+      display_name TEXT,
+      created_at BIGINT NOT NULL,
+      last_used_at BIGINT
+    );
+
+    CREATE TABLE IF NOT EXISTS refresh_tokens (
+      token_hash TEXT PRIMARY KEY,
+      family_id TEXT NOT NULL,
+      sid TEXT NOT NULL,
+      sub TEXT NOT NULL,
+      expires_at BIGINT NOT NULL,
+      used_at BIGINT,
+      profile TEXT
     );
 
     CREATE TABLE IF NOT EXISTS wechat_bindings (
@@ -143,6 +186,11 @@ export async function initPg(dbUrl: string, user: string, password: string) {
     CREATE INDEX IF NOT EXISTS idx_qq_bindings_conv ON qq_bindings(conversation_id);
     CREATE INDEX IF NOT EXISTS idx_wechat_bindings_conv ON wechat_bindings(conversation_id);
     CREATE INDEX IF NOT EXISTS idx_oidc_user ON user_oidc_bindings(user_id);
+    CREATE INDEX IF NOT EXISTS oidc_links_user_idx ON oidc_identity_links(user_id);
+    CREATE UNIQUE INDEX IF NOT EXISTS oidc_links_provider_sub_uidx ON oidc_identity_links(provider, provider_sub);
+    CREATE INDEX IF NOT EXISTS webauthn_creds_user_idx ON webauthn_credentials(user_id);
+    CREATE INDEX IF NOT EXISTS refresh_tokens_family_idx ON refresh_tokens(family_id);
+    CREATE INDEX IF NOT EXISTS refresh_tokens_sub_idx ON refresh_tokens(sub);
 
     CREATE TABLE IF NOT EXISTS user_agent_memories (
       id TEXT PRIMARY KEY,
@@ -212,6 +260,37 @@ export async function initPg(dbUrl: string, user: string, password: string) {
         END IF;
       END $$;
     `)
+  }
+
+  // 认证换装：稳定 user id + 业务表 user_id 改写 + 旧 OIDC 绑定迁移（幂等事务）
+  // 用专用 client 保证 BEGIN/COMMIT 落在同一条连接上（pool.query 可能换连接）。
+  const migrationClient = await pool.connect()
+  try {
+    await migrateAuthV1(
+      {
+        async query<T>(sql: string, params: unknown[] = []): Promise<T[]> {
+          const r = await migrationClient.query(sql, params)
+          return r.rows as T[]
+        },
+        async exec(sql: string, params: unknown[] = []): Promise<void> {
+          await migrationClient.query(sql, params)
+        },
+        async transaction<T>(fn: () => Promise<T>): Promise<T> {
+          await migrationClient.query('BEGIN')
+          try {
+            const result = await fn()
+            await migrationClient.query('COMMIT')
+            return result
+          } catch (err) {
+            await migrationClient.query('ROLLBACK')
+            throw err
+          }
+        },
+      },
+      'pg',
+    )
+  } finally {
+    migrationClient.release()
   }
 
   // drizzle-orm 1.0-rc.4：node-postgres 的 drizzle() 不再接受 (client, config) 位置参数，

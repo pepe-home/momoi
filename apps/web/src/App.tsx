@@ -9,9 +9,10 @@ import { Sidebar } from './components/sidebar/Sidebar'
 import { NewWorkflowDialog, type WorldDraft, type WorkflowConfig } from './components/sidebar/NewWorkflowDialog'
 import { LawsEditor, type WorldEditDraft } from './components/sidebar/LawsEditor'
 import { ChatPanel } from './components/chat/ChatPanel'
-import { ChangePinDialog } from './components/settings/ChangePinDialog'
+import { ChangePasswordDialog } from './components/settings/ChangePasswordDialog'
 import { ChangeUsernameDialog } from './components/settings/ChangeUsernameDialog'
 import { LinkedAccountsDialog } from './components/settings/LinkedAccountsDialog'
+import { SecurityKeysDialog } from './components/settings/SecurityKeysDialog'
 import { ImBindDialog } from './components/chat/ImBindDialog'
 import { LoginScreen } from './components/auth/LoginScreen'
 import { OidcRegisterScreen } from './components/auth/OidcRegisterScreen'
@@ -23,7 +24,7 @@ import { ConversationSearchDialog } from './components/sidebar/ConversationSearc
 import { PanelLeft, PanelLeftClose, PanelRight, PanelRightClose, Search, X, Check, Eye, EyeOff } from 'lucide-react'
 import { WorkspacePanel } from './components/shell/WorkspacePanel'
 import { AboutDialog } from './components/shell/AboutDialog'
-import { api, getUser, clearSession, setSessionExpiry, getTokenExpiresAt } from './lib/api'
+import { api, getUser, clearSession } from './lib/api'
 import { ensureLocale, errT } from './i18n'
 import type { WorldStateDef, WorldStateValues } from '@momoi/shared/types'
 
@@ -52,7 +53,7 @@ export function App() {
     }
     return false
   })
-  const [oidcRegisterInfo, setOidcRegisterInfo] = useState<{ providerId: string; providerUserId: string } | null>(null)
+  const [oidcRegisterToken, setOidcRegisterToken] = useState<string | null>(null)
   const [appName, setAppName] = useState('Momoi')
   const [backgroundImage, setBackgroundImage] = useState('')
   const [supportAttachments, setSupportAttachments] = useState(false)
@@ -66,45 +67,21 @@ export function App() {
   const [currentUser, setCurrentUser] = useState<string | null>(() => getUser())
   // Admin status of the logged-in user (ADMIN usernames from server .env)
   const [isAdminUser, setIsAdminUser] = useState(false)
+  // Passkey 是否可用（服务端是否配齐 WEBAUTHN_*）；决定侧栏「安全密钥」入口
+  const [webauthnEnabled, setWebauthnEnabled] = useState(false)
   // Stand-alone mode: null = unknown yet (waiting for /api/app-name), true =
   // single-user no-auth deployment (auto-login as the fixed 'admin')
   const [standAlone, setStandAlone] = useState<boolean | null>(null)
 
-  // OIDC callback → sync localStorage from query params, then clean URL
+  // OIDC callback → pending registration token; session itself is cookie-based
+  // and restored by the boot effect below.
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
-    const oidcUser = params.get('oidc_user')
-    const oidcExpires = params.get('oidc_expires')
     const oidcRegister = params.get('oidc_register')
-    const providerId = params.get('provider_id')
-    const providerUserId = params.get('provider_user_id')
-
-    if (oidcRegister === '1' && providerId && providerUserId) {
-      setOidcRegisterInfo({ providerId, providerUserId })
-      // Clean query params from URL without reload
+    if (oidcRegister) {
+      setOidcRegisterToken(oidcRegister)
       const url = new URL(window.location.href)
       url.searchParams.delete('oidc_register')
-      url.searchParams.delete('provider_id')
-      url.searchParams.delete('provider_user_id')
-      history.replaceState(null, '', url.toString())
-      return
-    }
-
-    if (oidcUser) {
-      localStorage.setItem('user', oidcUser)
-      if (oidcExpires) {
-        const exp = Number(oidcExpires)
-        if (Number.isFinite(exp)) setSessionExpiry(exp)
-      }
-      setCurrentUser(oidcUser)
-      // New session just established (Set-Cookie on the OIDC redirect response)
-      lastLoginAtRef.current = Date.now()
-      // Clean query params from URL without reload
-      const url = new URL(window.location.href)
-      url.searchParams.delete('oidc_user')
-      url.searchParams.delete('oidc_expires')
-      url.searchParams.delete('oidc_error_code')
-      url.searchParams.delete('oidc_error_detail')
       history.replaceState(null, '', url.toString())
     }
   }, [])
@@ -246,15 +223,38 @@ export function App() {
     }
   }
 
-  const handleLogin = (username: string, expiresAt?: number) => {
+  const handleLogin = (username: string) => {
     localStorage.setItem('user', username)
-    setSessionExpiry(expiresAt)
     setCurrentUser(username)
     // 标记新会话生效时刻：晚于此时刻才发起的请求，其 401 才代表「这个新会话已失效」
     lastLoginAtRef.current = Date.now()
     // Reload conversations for the new user
     setTimeout(() => chat.refreshConversations(), 100)
   }
+
+  // Boot: restore the cookie session (OIDC callback / page reload / new tab).
+  // localStorage only carries the display username; authority is /api/user/me.
+  useEffect(() => {
+    if (standAlone !== false) return
+    let cancelled = false
+    api.getMe()
+      .then((r) => {
+        if (cancelled) return
+        handleLogin(r.username)
+        setIsAdminUser(!!r.is_admin)
+        setWebauthnEnabled(!!r.webauthn_enabled)
+      })
+      .catch(() => {
+        if (cancelled) return
+        clearSession()
+        setCurrentUser(null)
+        setIsAdminUser(false)
+        setWebauthnEnabled(false)
+      })
+    return () => { cancelled = true }
+    // handleLogin 每渲染重建；本 effect 只应在模式确定时跑一次。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [standAlone])
 
   const handleLogout = () => {
     // Stand-alone mode: logging out is not allowed — there is no other session
@@ -292,6 +292,7 @@ export function App() {
     api.getMe()
       .then((r) => {
         setIsAdminUser(!!r.is_admin)
+        setWebauthnEnabled(!!r.webauthn_enabled)
         // 服务器身份权威校验：同一浏览器在常规模式与单机模式之间切换时，
         // localStorage 可能残留上一模式的用户名（如单机残留 alice 或常规残留 admin）。
         // /api/user/me 永远返回服务端实际解析出的 userId（常规模式来自 JWT cookie，
@@ -315,53 +316,11 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [standAlone, currentUser])
 
-  // Auto-renew the JWT (14-day TTL) once less than half its life remains —
-  // sliding session. While the tab is alive the token never runs out; after
-  // 14 days without the app open, the token is gone and PIN login is required.
-  // (Not in stand-alone mode: there is no token at all.)
-  useEffect(() => {
-    if (!currentUser || standAlone) return
-    // Keep in sync with USER_TOKEN_TTL_SECONDS (src/server/auth.ts)
-    const TOKEN_TTL_SEC = 14 * 24 * 60 * 60
-    const RENEW_WINDOW_SEC = TOKEN_TTL_SEC / 2 // renew when less than half remains
-    const RETRY_MS = 5 * 60 * 1000 // network failure retry interval
-    let timer: ReturnType<typeof setTimeout> | null = null
-    let stopped = false
+  // 会话续期由服务端 sessionMiddleware 透明 rotate（access 过期 + refresh cookie
+  // 有效时自动续），前端不再保留 14 天主动续期调度器——多 tab 并发 refresh 会
+  // 触发 rotate 二次消费，反而把整族 session 吊销。
 
-    const schedule = () => {
-      if (stopped) return
-      const exp = getTokenExpiresAt()
-      if (!exp) { renew(); return } // legacy token without stored expiry — refresh once to learn it
-      const waitMs = (exp - RENEW_WINDOW_SEC) * 1000 - Date.now()
-      if (waitMs <= 0) { renew(); return }
-      timer = setTimeout(renew, Math.min(waitMs, 2 ** 31 - 1))
-    }
-
-    const renew = async () => {
-      if (stopped) return
-      try {
-        const res = await api.refreshToken()
-        setSessionExpiry(res.expires_at)
-        schedule()
-      } catch {
-        // 401 already triggers the auth:expired logout; other failures retry later
-        if (!stopped) timer = setTimeout(renew, RETRY_MS)
-      }
-    }
-
-    const onWake = () => { if (document.visibilityState === 'visible') schedule() }
-    schedule()
-    document.addEventListener('visibilitychange', onWake)
-    window.addEventListener('focus', onWake)
-    return () => {
-      stopped = true
-      if (timer) clearTimeout(timer)
-      document.removeEventListener('visibilitychange', onWake)
-      window.removeEventListener('focus', onWake)
-    }
-  }, [currentUser, standAlone])
-
-  // Most recent successful login (PIN / OIDC / rename re-issue). Used to drop
+  // Most recent successful login (password / passkey / OIDC / rename). Used to drop
   // "stale" 401s whose request started BEFORE that moment: their verdict
   // describes the dead old session, and honoring them right after login would
   // /logout and destroy the brand-new cookie — the "instantly kicked out" bug.
@@ -516,9 +475,10 @@ export function App() {
     groupDialogOpen || groupManageOpen ||
     docs.panelOpen || memory.panelOpen || admin.panelOpen
 
-  const [changePinOpen, setChangePinOpen] = useState(false)
+  const [changePasswordOpen, setChangePasswordOpen] = useState(false)
   const [changeUsernameOpen, setChangeUsernameOpen] = useState(false)
   const [linkedAccountsOpen, setLinkedAccountsOpen] = useState(false)
+  const [securityKeysOpen, setSecurityKeysOpen] = useState(false)
   const [imBindOpen, setImBindOpen] = useState(false)
   const [imBindConvId, setImBindConvId] = useState<string | null>(null)
   const [imBindAgentId, setImBindAgentId] = useState<string>('')
@@ -627,7 +587,8 @@ export function App() {
       setSavingLaws(false)
     }
   }, [chat.saveWorld, t, toast])
-  const handleChangePin = useCallback(() => setChangePinOpen(true), [])
+  const handleChangePassword = useCallback(() => setChangePasswordOpen(true), [])
+  const handleManageSecurityKeys = useCallback(() => setSecurityKeysOpen(true), [])
   const handleChangeUsername = useCallback(() => setChangeUsernameOpen(true), [])
   const handleLinkAccount = useCallback(() => setLinkedAccountsOpen(true), [])
   // Closing the introduction by ANY means (X / Esc / overlay / "Get started")
@@ -665,14 +626,13 @@ export function App() {
     return chat.statsByConv[key] ?? null
   }, [chat.activeId, chat.statsByConv])
 
-  if (oidcRegisterInfo) {
+  if (oidcRegisterToken) {
     return (
       <OidcRegisterScreen
-        providerId={oidcRegisterInfo.providerId}
-        providerUserId={oidcRegisterInfo.providerUserId}
-        onLogin={(username, expiresAt) => {
-          setOidcRegisterInfo(null)
-          handleLogin(username, expiresAt)
+        token={oidcRegisterToken}
+        onLogin={(username) => {
+          setOidcRegisterToken(null)
+          handleLogin(username)
         }}
       />
     )
@@ -726,8 +686,9 @@ export function App() {
           onAbout={() => setAboutOpen(true)}
           // Stand-alone mode: the fixed 'admin' identity cannot be renamed,
           // re-PIN'd, OIDC-linked, or logged out — hide those entries.
-          onChangePin={standAlone ? undefined : handleChangePin}
+          onChangePassword={standAlone ? undefined : handleChangePassword}
           onChangeUsername={standAlone ? undefined : handleChangeUsername}
+          onManageSecurityKeys={standAlone || !webauthnEnabled ? undefined : handleManageSecurityKeys}
           onLinkAccount={standAlone ? undefined : handleLinkAccount}
           onLogout={standAlone ? undefined : handleLogout}
           language={i18n.language}
@@ -917,12 +878,14 @@ export function App() {
         onShowIntro={handleShowIntro}
       />
 
-      {/* Change PIN Dialog */}
-      <ChangePinDialog
-        open={changePinOpen}
-        onOpenChange={setChangePinOpen}
-        username={currentUser}
+      {/* Change Password Dialog */}
+      <ChangePasswordDialog
+        open={changePasswordOpen}
+        onOpenChange={setChangePasswordOpen}
       />
+
+      {/* Security Keys (Passkey / FIDO2) Dialog */}
+      <SecurityKeysDialog open={securityKeysOpen} onOpenChange={setSecurityKeysOpen} />
 
       {/* 「编辑世界」对话框：侧栏会话菜单打开（法则 / 状态定义 / 当前值手动修正） */}
       <LawsEditor
@@ -941,11 +904,10 @@ export function App() {
         open={changeUsernameOpen}
         onOpenChange={setChangeUsernameOpen}
         username={currentUser}
-        onDone={(newUsername, expiresAt) => {
+        onDone={(newUsername) => {
           localStorage.setItem('user', newUsername)
-          setSessionExpiry(expiresAt)
           setCurrentUser(newUsername)
-          // rename re-issues the auth cookie — treat as a fresh login
+          // session sub 是稳定 id，改名不会使会话失效；只更新展示名
           lastLoginAtRef.current = Date.now()
         }}
       />

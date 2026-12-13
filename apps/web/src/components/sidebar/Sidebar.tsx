@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { ScrollArea } from '../ui/scroll-area'
 import { Button } from '../ui/button'
 import { MarqueeText } from '../ui/MarqueeText'
-import { Plus, MessageSquare, MessagesSquare, MoreVertical, Download, Trash2, Pencil, Settings, Users, LogOut, Key, Link, PencilLine, Languages, SunMoon, Wrench, Smartphone, GitMerge, BookOpen, Brain, Map, Scale, FolderPlus, ChevronDown, ChevronRight, Archive } from 'lucide-react'
+import { Plus, MessageSquare, MessagesSquare, MoreVertical, Download, Trash2, Pencil, Settings, Users, LogOut, Key, KeyRound, Link, PencilLine, Languages, SunMoon, Wrench, Smartphone, GitMerge, BookOpen, Brain, Map, Scale, FolderPlus, ChevronDown, ChevronRight, Archive } from 'lucide-react'
 import { Coins, Info } from 'lucide-react'
 import { avatarColor, nameInitial } from '../../lib/avatar'
 import { useTranslation } from 'react-i18next'
@@ -38,8 +38,9 @@ interface SidebarProps {
   onContinueOnIm?: (convId: string, agentId: string) => void
 
   currentUser: string
-  onChangePin?: () => void
+  onChangePassword?: () => void
   onChangeUsername?: () => void
+  onManageSecurityKeys?: () => void
   onLinkAccount?: () => void
   onLogout?: () => void
   language?: string
@@ -62,7 +63,7 @@ type MenuState =
 
 // ConversationTitle is now MarqueeText from ../ui/MarqueeText
 
-export const Sidebar = React.memo(function Sidebar({ conversations, workspaces, activeId, onSelect, onNew, onRename, onArchive, onExport, onNewWorkspace, onRenameWorkspace, onDeleteWorkspace, onMerge, onManageGroupAgents, onManageWorldMembers, onEditWorldLaws, onContinueOnIm, currentUser, onAbout, onChangePin, onChangeUsername, onLinkAccount, onLogout, language, onLanguageChange, theme, onThemeChange, onAdminSettings, onDocs, onMemory, standAlone, unreadCounts }: SidebarProps) {
+export const Sidebar = React.memo(function Sidebar({ conversations, workspaces, activeId, onSelect, onNew, onRename, onArchive, onExport, onNewWorkspace, onRenameWorkspace, onDeleteWorkspace, onMerge, onManageGroupAgents, onManageWorldMembers, onEditWorldLaws, onContinueOnIm, currentUser, onAbout, onChangePassword, onChangeUsername, onManageSecurityKeys, onLinkAccount, onLogout, language, onLanguageChange, theme, onThemeChange, onAdminSettings, onDocs, onMemory, standAlone, unreadCounts }: SidebarProps) {
   const LANGUAGE_OPTIONS = ['zh-CN', 'en', 'ja'] as const
   const { t, i18n } = useTranslation()
   const [menu, setMenu] = useState<MenuState | null>(null)
@@ -119,7 +120,7 @@ export const Sidebar = React.memo(function Sidebar({ conversations, workspaces, 
 
   // Stand-alone mode passes none of the user-menu callbacks: the popover would
   // be an empty box, so the user button only displays the identity.
-  const userMenuHasItems = !!(onChangeUsername || onChangePin || onLinkAccount || onLogout)
+  const userMenuHasItems = !!(onChangeUsername || onChangePassword || onManageSecurityKeys || onLinkAccount || onLogout)
 
   const closeMenu = useCallback(() => setMenu(null), [])
 
@@ -607,13 +608,22 @@ export const Sidebar = React.memo(function Sidebar({ conversations, workspaces, 
               {t('menu.changeUsername')}
             </button>
           )}
-          {onChangePin && (
+          {onChangePassword && (
             <button
               className="flex w-full items-center gap-2 rounded-sm px-2 py-2 text-sm hover:bg-accent/60 transition-colors"
-              onClick={() => { closeAllPopovers(); onChangePin() }}
+              onClick={() => { closeAllPopovers(); onChangePassword() }}
             >
               <Key className="h-3.5 w-3.5" />
-              {t('menu.changePin')}
+              {t('menu.changePassword')}
+            </button>
+          )}
+          {onManageSecurityKeys && (
+            <button
+              className="flex w-full items-center gap-2 rounded-sm px-2 py-2 text-sm hover:bg-accent/60 transition-colors"
+              onClick={() => { closeAllPopovers(); onManageSecurityKeys() }}
+            >
+              <KeyRound className="h-3.5 w-3.5" />
+              {t('menu.securityKeys')}
             </button>
           )}
           {onLinkAccount && (

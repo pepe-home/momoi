@@ -84,6 +84,14 @@ function publish(userId: string, skipDeviceId: string | undefined, data: unknown
   if (set.size === 0) subscribers.delete(userId)
 }
 
+/** 封禁/删除用户时主动断开其 SSE 订阅（补 D63 已知局限 1）。 */
+export function closeUserSubscriptions(userId: string): void {
+  const set = subscribers.get(userId)
+  if (!set) return
+  for (const sub of set) sub.aborted = true
+  subscribers.delete(userId)
+}
+
 /** 聊天流事件实时中继（跳过来源设备本身） */
 export function broadcastStream(
   userId: string,

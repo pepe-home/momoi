@@ -15,7 +15,7 @@
 | `apps/server/src/lib/config.ts` | 环境变量读取 + DB 配置读写（`getConfig` / `updateConfig`） |
 | `apps/server/src/lib/config-transfer.ts` | 配置导入导出（bundle 构建 / YAML 序列化 / 白名单校验 / upsert 应用） |
 | `packages/shared/src/constants.ts` | 默认值常量 |
-| `apps/server/src/routes/admin.ts` | 管理员 API 端点（`GET/PUT /api/admin/config`、`POST /config/export`、`POST /config/import`、PIN 二次校验 `requirePin`） |
+| `apps/server/src/routes/admin.ts` | 管理员 API 端点（`GET/PUT /api/admin/config`、`POST /config/export`、`POST /config/import`、密码二次校验 `requireUserSecret`） |
 | `apps/server/src/routes/app.ts` | 公开端点（`GET /api/app-name`，对外暴露品牌信息与 Agent 列表） |
 | `apps/web/src/components/admin/tabs/AgentManager.tsx` | 管理面板中的 Agent 管理界面 |
 | `apps/web/src/components/admin/tabs/GatewaySettings.tsx` | 管理面板中的网关配置界面 |
@@ -181,7 +181,7 @@ api.getAppName().then((r) => {
 
 **导出的是「生效值」**（`map.get(key) || env.*`）：`api_key`/`api_endpoint` 可能来自 `.env` 而从未被管理员在界面上输入过——导出文件会把这份 `.env` 密钥一并带走，反向导入则会让目标实例的该值「钉」在 `settings` 表里，此后改目标实例的 `.env` 不再生效。**这一点只记录在本节**：导出页的警示文案保持简短（「导出文件含 API 和 OIDC 密钥，请谨慎保管该文件。」），不展开 `.env` 继承与钉住效应。
 
-> 这不是新增的暴露面：`GET /api/admin/config` 早已返回完整 `AppConfig`（含 `api_key`），见本文末「API Key 未脱敏」。新增的 PIN 门控（下节）是对这条既有事实的补偿。
+> 这不是新增的暴露面：`GET /api/admin/config` 早已返回完整 `AppConfig`（含 `api_key`），见本文末「API Key 未脱敏」。新增的密码门控（下节）是对这条既有事实的补偿。
 
 ### YAML 结构（version 1）
 
@@ -246,24 +246,24 @@ users:
 - 校验错误结构化为 `{ path, code, params? }`（如 `agents[2].name`）；前端按 `errors.<code>` 直查三语 locale 渲染（契约见 `module-errors.md`）。**`CONFIG_IMPORT_BAD_API_KEY` 刻意不带 params**——模板里任何插值位都可能把密钥值回显进错误消息
 - `ImportSummary` 只承载**字段名**（`{changed: string[], unchanged: string[]}`），不承载字段值，因此 dry-run 响应不会泄露任何密钥
 
-### 二次校验（PIN 门控）
+### 二次校验（密码门控）
 
-导出与导入都是搬运密钥的动作，因此都要过 `requirePin(c, pin)`（`routes/admin.ts`，骨架同 `POST /api/user/change-pin`）：
+导出与导入都是搬运密钥的动作，因此都要过 `requireUserSecret(c, secret)`（`routes/admin.ts`，内部用 `verifyUserSecret`，与登录同一套 scrypt/旧 PIN 透传）：
 
-- **导出**：每次导出都要重新输 PIN——由输入框旁的小弹窗收集，随 `POST /config/export` 的 `{pin}` 体送出（**不放 URL**，避免进访问日志/referrer）
+- **导出**：每次导出都要重新输当前密码——由输入框旁的小弹窗收集，随 `POST /config/export` 的 `{pin}` 体送出（**字段名沿用 `pin` 兼容旧客户端，语义是密码；不放 URL**，避免进访问日志/referrer）
 - **导入**：只在**正式导入**（落库）那一步校验；dry-run 不校验（它不写库，摘要也只含字段名，拿它当门禁只会让反复预检变得难受）
-- 失败返回 401 `AUTH_INVALID_PIN`，计入 IP 失败计数（`lib/rateLimiter.ts`），连错触发 429 `USER_RATE_LIMITED`
-- 前端 `lib/api.ts` 的 `CREDENTIALS_ENDPOINTS` 必须包含这两个端点：否则一次 PIN 打错会被通用 401 路径当成会话过期而**清会话登出**
-- standAlone 模式下 `requirePin` 直接返回（该模式没有 PIN 概念，`adminAuthMiddleware` 本身也短路）
+- 失败返回 401 `AUTH_INVALID_PASSWORD`，计入 IP 失败计数（`lib/rateLimiter.ts`），连错触发 429 `USER_RATE_LIMITED`
+- 前端 `lib/api.ts` 的 `CREDENTIALS_ENDPOINTS` 必须包含这两个端点：否则一次密码打错会被通用 401 路径当成会话过期而**清会话登出**
+- standAlone 模式下 `requireUserSecret` 直接返回（该模式没有密码概念，`adminAuthMiddleware` 本身也短路）
 - 日志安全：`hono/logger` 只记 method/path/status/耗时，不记请求体；`updateConfig`/`setSetting` 也不打日志。后续若有人加请求体日志，会把密钥写进日志
 
 ### 接口契约
 
 | 端点 | 说明 |
 |---|---|
-| `POST /api/admin/config/export` | 体 `{pin}`（PIN 门控）→ 返回 YAML 文本，`Content-Disposition: attachment; filename="config-output-${Date.now()}.yml"`，`Cache-Control: no-store` |
-| `POST /api/admin/config/import?dry_run=1` | 只校验（**无需 PIN**），返回 `{ok, errors, warnings, summary}`（变更摘要） |
-| `POST /api/admin/config/import` | 体 `{content, pin}` → 校验 → PIN → 重跑校验（并发窗口）→ 应用，返回 `{ok, applied}` |
+| `POST /api/admin/config/export` | 体 `{pin}`（密码门控；字段名兼容）→ 返回 YAML 文本，`Content-Disposition: attachment; filename="config-output-${Date.now()}.yml"`，`Cache-Control: no-store` |
+| `POST /api/admin/config/import?dry_run=1` | 只校验（**无需密码**），返回 `{ok, errors, warnings, summary}`（变更摘要） |
+| `POST /api/admin/config/import` | 体 `{content, pin}` → 校验 → 密码 → 重跑校验（并发窗口）→ 应用，返回 `{ok, applied}` |
 
 **校验失败也返回 HTTP 200**（携带完整错误列表）——客户端通用错误路径会把非 2xx 折叠成单条消息。正式导入前重跑完整校验：dry-run 与确认之间服务端状态可能被并发修改（如中立 Agent 已被改名），fail-fast 而非应用过期数据。
 
@@ -287,11 +287,11 @@ users:
 
 - `apply` 无事务（各语句独立提交；node:sqlite 的 `db.transaction()` 仅支持同步回调，与现有 async 结构不兼容）；中途 DB 异常会留下部分应用（概率极低，双重校验缓解）
 - 超大 background 可能使导出文件超过 10MB 导入上限（导出文案提示）
-- 导出文件等同凭证（含 `api_key` 与 `client_secret` 明文），UI 有黄色警示 + PIN 门控
+- 导出文件等同凭证（含 `api_key` 与 `client_secret` 明文），UI 有黄色警示 + 密码门控
 - 导入会把 `gateway` 段的值钉进目标实例的 `settings` 表，覆盖其 `.env` 配置
 - 跨实例导入时 CDN URL 指向原实例图床，目标实例需可访问
 - DB 中历史遗留的超长（>20 字符）推荐/追问问题导出后再导入会被拒，需先在体验页修复
-- standAlone 模式下「配置」页不隐藏；users 段照常导入导出（注册开关在该模式不生效），导出/导入不做 PIN 校验
+- standAlone 模式下「配置」页不隐藏；users 段照常导入导出（注册开关在该模式不生效），导出/导入不做密码校验
 
 
 
@@ -339,7 +339,7 @@ DB 键名与 `AppConfig` 字段名一一对应，但前端 `getAppName()` 返回
 | `oidc_providers` | JSON | — | `[]` | OIDC 提供商配置 |
 | `tts_api_endpoint` | string | — | `""` | TTS 服务地址 |
 | `tts_provider` | string | — | `gpt-sovits` | TTS Provider（`gpt-sovits` / `cosyvoice`） |
-| `direct_registration_open` | boolean | — | `true` | PIN 直接注册开关 |
+| `direct_registration_open` | boolean | — | `true` | 直接注册开关 |
 | `oidc_registration_open` | boolean | — | `true` | OIDC 新用户注册开关 |
 
 ### 环境变量层（env 对象）

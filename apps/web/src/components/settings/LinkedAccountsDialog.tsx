@@ -78,7 +78,7 @@ export function LinkedAccountsDialog({ open, onOpenChange }: LinkedAccountsDialo
                   <div>
                     <span className="text-sm font-medium">{getProviderName(b.provider_id)}</span>
                     <p className="text-xs text-muted-foreground">
-                      {new Date(b.created_at * 1000).toLocaleDateString()}
+                      {new Date(b.created_at).toLocaleDateString()}
                     </p>
                   </div>
                   <Button

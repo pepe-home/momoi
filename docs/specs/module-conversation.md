@@ -15,7 +15,7 @@
 | `apps/server/src/routes/conversations.ts` | REST API 路由 |
 | `apps/server/src/db/index.ts` / `apps/server/src/db/ddl.ts` | 数据库连接与迁移 |
 | `apps/server/src/db/schema.sqlite.ts` | Drizzle ORM 表定义 |
-| `apps/server/src/middleware/userAuth.ts` | 用户 JWT 认证中间件（从 HttpOnly Cookie `momoi_token` 提取 JWT） |
+| `apps/server/src/middleware/userAuth.ts` | 用户身份 401 判定（sessionMiddleware + bridge 之后） |
 
 ### 数据库 Schema
 
@@ -59,7 +59,7 @@ CREATE INDEX idx_messages_conv ON messages(conversation_id, created_at);
 
 ### 通用要求
 
-所有端点均挂载 `userAuthMiddleware`：必须携带有效 JWT（经 HttpOnly Cookie `momoi_token`），缺失 → 401，无效 → 401。
+所有端点均挂载 `userAuthMiddleware`：必须携带有效 homura session cookie（`homura_at`/`homura_rt`），缺失 → 401，无效/封禁 → 401。
 
 ### GET /api/conversations
 

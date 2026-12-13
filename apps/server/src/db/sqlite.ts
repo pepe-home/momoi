@@ -2,6 +2,7 @@ import fs from 'fs'
 import path from 'path'
 import { createSqliteDb } from '@homurajs/db'
 import { MIGRATION_SQL } from './ddl.js'
+import { migrateAuthV1 } from './migrate-auth.js'
 import { repoRoot } from '../lib/paths.js'
 
 /**
@@ -127,6 +128,31 @@ export async function initSqlite(dbPath?: string) {
   } catch {
     // 旧表不存在或无数据，safe to ignore
   }
+
+  // 认证换装：稳定 user id + 业务表 user_id 改写 + 旧 OIDC 绑定迁移（幂等事务）
+  await migrateAuthV1(
+    {
+      async query<T>(sql: string, params: unknown[] = []): Promise<T[]> {
+        return client.prepare(sql).all(...(params as never[])) as T[]
+      },
+      async exec(sql: string, params: unknown[] = []): Promise<void> {
+        if (params.length > 0) client.prepare(sql).run(...(params as never[]))
+        else client.exec(sql)
+      },
+      async transaction<T>(fn: () => Promise<T>): Promise<T> {
+        client.exec('BEGIN')
+        try {
+          const result = await fn()
+          client.exec('COMMIT')
+          return result
+        } catch (err) {
+          client.exec('ROLLBACK')
+          throw err
+        }
+      },
+    },
+    'sqlite',
+  )
 
   // Persistent index creation — safe to run on every startup
   client.exec(`CREATE INDEX IF NOT EXISTS idx_qq_group_conv_app ON qq_group_conversations(app_id)`)

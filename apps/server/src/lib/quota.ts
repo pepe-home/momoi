@@ -72,15 +72,15 @@ export function tokensToCreditsFixed(tokens: number): number {
 
 // ---- 个人额度 ----
 
-export async function getUserWeeklyQuotaMtok(username: string): Promise<number> {
+export async function getUserWeeklyQuotaMtok(userId: string): Promise<number> {
   const row = await db.select({ q: users.weekly_quota_mtok })
-    .from(users).where(eq(users.username, username)).get()
+    .from(users).where(eq(users.id, userId)).get()
   return (row?.q as number | null | undefined) ?? 0
 }
 
-export async function setUserWeeklyQuotaMtok(username: string, mtok: number): Promise<void> {
+export async function setUserWeeklyQuotaMtok(userId: string, mtok: number): Promise<void> {
   const v = Number.isFinite(mtok) && mtok > 0 ? Math.round(mtok) : null
-  await db.update(users).set({ weekly_quota_mtok: v }).where(eq(users.username, username)).run()
+  await db.update(users).set({ weekly_quota_mtok: v }).where(eq(users.id, userId)).run()
 }
 
 /**
@@ -102,10 +102,10 @@ export async function getDefaultNewUserQuota(): Promise<number | null> {
 // ---- 用量读取（返回 token 数，积分由调用方派生）----
 
 /** 某用户在某周已用 token 数 */
-export async function getWeeklyUsedTokens(username: string, weekStart: number): Promise<number> {
+export async function getWeeklyUsedTokens(userId: string, weekStart: number): Promise<number> {
   const row = await db.select({ total: sql<number>`COALESCE(SUM(${usageLedger.tokens}), 0)` })
     .from(usageLedger)
-    .where(and(eq(usageLedger.user_id, username), eq(usageLedger.week_start, weekStart)))
+    .where(and(eq(usageLedger.user_id, userId), eq(usageLedger.week_start, weekStart)))
     .get()
   return Number(row?.total ?? 0)
 }
@@ -123,12 +123,12 @@ export async function getInstanceWeeklyUsedTokens(weekStart: number): Promise<nu
  * 记录一次生成的消耗：**只写 token 数**（整数，来自上游 usage 或字符估算）。
  * **失败开放**：账本写失败只打日志，绝不中断对话。
  *
- * @param username   消耗归属者；空串表示无法归属（计入实例总额度，不计个人额度）
+ * @param userId     消耗归属者（稳定 user id）；空串表示无法归属（计入实例总额度）
  * @param billTokens 本次生成的账单口径 token 数
  * @param estimated  是否含估算
  */
 export async function recordUsage(
-  username: string,
+  userId: string,
   conversationId: string,
   billTokens: number,
   estimated: boolean,
@@ -137,7 +137,7 @@ export async function recordUsage(
   if (!Number.isFinite(tokens) || tokens <= 0) return
   try {
     await db.insert(usageLedger).values({
-      user_id: username || '',
+      user_id: userId || '',
       conversation_id: conversationId || '',
       tokens,
       estimated: estimated ? 1 : 0,
@@ -166,20 +166,20 @@ export interface QuotaCheckResult {
  * 比较统一在 **token** 单位上进行（额度配置乘成 token），不做积分中间值。
  * **失败开放**：查询异常时不拦人（账本坏了不该让全站停摆）。
  */
-export async function checkWeeklyQuota(username: string): Promise<QuotaCheckResult> {
+export async function checkWeeklyQuota(userId: string): Promise<QuotaCheckResult> {
   try {
     const weekStart = weekStartOf()
     const resetAt = nextWeekStartOf()
 
     const [config, userQuotaMtok] = await Promise.all([
       getConfig(),
-      username ? getUserWeeklyQuotaMtok(username) : Promise.resolve(0),
+      userId ? getUserWeeklyQuotaMtok(userId) : Promise.resolve(0),
     ])
 
     // 个人额度
     const userLimitTokens = mtokToTokens(userQuotaMtok)
-    if (username && userLimitTokens > 0) {
-      const used = await getWeeklyUsedTokens(username, weekStart)
+    if (userId && userLimitTokens > 0) {
+      const used = await getWeeklyUsedTokens(userId, weekStart)
       if (used >= userLimitTokens) return { ok: false, scope: 'user', resetAt }
     }
 
@@ -207,16 +207,16 @@ export async function checkWeeklyQuota(username: string): Promise<QuotaCheckResu
  *
  * 失败开放：查询异常时返回「不限制」，不阻塞用户菜单渲染。
  */
-export async function getMyQuota(username: string): Promise<MyQuotaInfo> {
+export async function getMyQuota(userId: string): Promise<MyQuotaInfo> {
   const weekStart = weekStartOf()
   const resetAt = nextWeekStartOf()
   try {
     const [config, userQuotaMtok] = await Promise.all([
       getConfig(),
-      username ? getUserWeeklyQuotaMtok(username) : Promise.resolve(0),
+      userId ? getUserWeeklyQuotaMtok(userId) : Promise.resolve(0),
     ])
 
-    const usedTokens = username ? await getWeeklyUsedTokens(username, weekStart) : 0
+    const usedTokens = userId ? await getWeeklyUsedTokens(userId, weekStart) : 0
 
     // 个人剩余（token 口径）。可为负（超额），保留原值供取 min 比较。
     const personalLimitTokens = mtokToTokens(userQuotaMtok)

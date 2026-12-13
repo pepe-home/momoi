@@ -1,4 +1,5 @@
-import { sqliteTable, text, integer, primaryKey, index } from 'drizzle-orm/sqlite-core'
+import { sqliteTable, text, integer, primaryKey, index, uniqueIndex } from 'drizzle-orm/sqlite-core'
+import { sqliteAuthTables } from '@homurajs/auth/tables'
 
 export const conversations = sqliteTable('conversations', {
   id: text('id').primaryKey(),
@@ -67,6 +68,8 @@ export const mcpServers = sqliteTable('mcp_servers', {
 })
 
 export const users = sqliteTable('users', {
+  /** 稳定身份 id（UUID）；业务表一律关联它，username 仅登录/展示 */
+  id: text('id').notNull(),
   username: text('username').primaryKey(),
   pin_hash: text('pin_hash').notNull().default(''),
   first_login_at: integer('first_login_at').notNull(),
@@ -75,7 +78,14 @@ export const users = sqliteTable('users', {
   banned: integer('banned', { mode: 'boolean' }).notNull().default(false),
   /** 周额度（MTok/周）；NULL 或 0 = 不限制。与实例总额度先到者拦截。见 lib/quota.ts */
   weekly_quota_mtok: integer('weekly_quota_mtok'),
-})
+}, (t) => [uniqueIndex('users_id_uidx').on(t.id)])
+
+// ── homura auth 表（密码 / OIDC link / WebAuthn / refresh）──
+// 列名与 homura store 的原生 SQL 严格对齐；DDL 仍由本仓手写。
+export const passwords = sqliteAuthTables.passwords
+export const oidcIdentityLinks = sqliteAuthTables.oidcIdentityLinks
+export const webauthnCredentials = sqliteAuthTables.webauthnCredentials
+export const refreshTokens = sqliteAuthTables.refreshTokens
 
 export const userOidcBindings = sqliteTable('user_oidc_bindings', {
   id: text('id').primaryKey(),

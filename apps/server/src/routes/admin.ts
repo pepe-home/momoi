@@ -3,7 +3,7 @@ import type { Context } from 'hono'
 import { sql } from 'drizzle-orm'
 import { eq } from 'drizzle-orm'
 import { ErrCode } from '@momoi/shared/errors'
-import { adminAuthMiddleware, verifyPin } from '../lib/auth.js'
+import { adminAuthMiddleware, getAuthBundle, verifyUserSecret } from '../lib/auth.js'
 import { ApiError } from '../lib/apiError.js'
 import { STAND_ALONE } from '../lib/standalone.js'
 import { getClientIp, checkIpBlocked, recordPinFailure, clearPinFailures } from '../lib/rateLimiter.js'
@@ -13,12 +13,13 @@ import { DEFAULT_API_ENDPOINT, DEFAULT_MODEL } from '@momoi/shared/constants'
 import fs from 'fs'
 import path from 'path'
 import { NEUTRAL_AGENT_ID, NEUTRAL_AGENT_NAME } from '@momoi/shared/constants'
-import { db, conversations, messages, users, userOidcBindings, agents, wechatBindings, qqBindings, qqGroupConversations, userAgentMemories, usageLedger } from '../db/index.js'
+import { db, conversations, messages, users, userOidcBindings, oidcIdentityLinks, passwords, webauthnCredentials, refreshTokens, agents, wechatBindings, qqBindings, qqGroupConversations, userAgentMemories, usageLedger } from '../db/index.js'
 import { weekStartOf } from '../lib/quota.js'
 import { skillRegistry } from '../skills/loader.js'
 import { buildExportBundle, stringifyExportYAML, parseImportYAML, validateImportBundle, summarizeImport, applyImportBundle } from '../lib/config-transfer.js'
 import AdmZip from 'adm-zip'
 import { stopBotForUser, stopAllBotsForUser } from '../im/qq/manager.js'
+import { closeUserSubscriptions } from '../lib/realtime.js'
 import { promptsRoute } from './prompts.js'
 import { workbuddyRoute } from './workbuddy.js'
 import { listGatewayModels } from '../ai/models.js'
@@ -128,19 +129,16 @@ adminRoute.get('/gateway/models', async (c) => {
 
 // ---- Config transfer（配置导入导出，见 lib/config-transfer.ts） ----
 
-const PIN_RE = /^\d{4,8}$/
-
 /**
  * 步进校验（step-up auth）：导出/导入都会搬运 api_key 明文，因此要求管理员重新
- * 输入自己的 PIN——被盗用的会话不能单靠 JWT 就把密钥打包带走。
+ * 输入自己的密码——被盗用的会话不能单靠 cookie 就把密钥打包带走。
  *
- * 与 POST /api/user/change-pin 同一套骨架（校验 + IP 失败计数），复用同一批
- * ErrCode，故三语 locale 无需新增键。失败返回 401 AUTH_INVALID_PIN：前端
- * lib/api.ts 的 CREDENTIALS_ENDPOINTS 已把这两条路径纳入白名单，401 不会被
- * 误判成会话过期而清会话。
+ * 与 POST /api/user/change-password 同一套骨架（含旧 PIN 透明迁移），失败返回
+ * 401 AUTH_INVALID_PASSWORD：前端 lib/api.ts 的 CREDENTIALS_ENDPOINTS 已把这两条
+ * 路径纳入白名单，401 不会被误判成会话过期而清会话。
  */
-async function requirePin(c: Context, pin: unknown): Promise<void> {
-  // 单机模式没有 PIN 概念（该模式下 adminAuthMiddleware 也直接短路）
+async function requireUserSecret(c: Context, secret: unknown): Promise<void> {
+  // 单机模式没有密码概念（该模式下 adminAuthMiddleware 也直接短路）
   if (STAND_ALONE) return
 
   const ip = getClientIp(c)
@@ -149,17 +147,15 @@ async function requirePin(c: Context, pin: unknown): Promise<void> {
     throw new ApiError(ErrCode.USER_RATE_LIMITED, { seconds: blocked.seconds })
   }
 
-  if (typeof pin !== 'string' || !PIN_RE.test(pin)) {
-    throw new ApiError(ErrCode.USER_PIN_FORMAT)
+  if (typeof secret !== 'string' || secret.length === 0) {
+    throw new ApiError(ErrCode.USER_PASSWORD_FORMAT)
   }
 
-  const username = (c as any).get('userId') as string
-  const userRow = await db.select().from(users).where(eq(users.username, username)).get()
-  if (!userRow?.pin_hash) throw new ApiError(ErrCode.USER_PIN_NOT_SET)
-
-  if (!verifyPin(pin, userRow.pin_hash)) {
+  const username = c.get('username')
+  if (!username) throw new ApiError(ErrCode.UNAUTHORIZED)
+  if (!(await verifyUserSecret(username, secret))) {
     recordPinFailure(ip)
-    throw new ApiError(ErrCode.AUTH_INVALID_PIN)
+    throw new ApiError(ErrCode.AUTH_INVALID_PASSWORD)
   }
   clearPinFailures(ip)
 }
@@ -169,7 +165,7 @@ async function requirePin(c: Context, pin: unknown): Promise<void> {
 // (access logs / referrers) — body is `{ pin }`.
 adminRoute.post('/config/export', async (c) => {
   const body = await c.req.json<{ pin?: unknown }>().catch(() => null)
-  await requirePin(c, body?.pin)
+  await requireUserSecret(c, body?.pin)
   const bundle = await buildExportBundle()
   const yamlText = stringifyExportYAML(bundle)
   return c.body(yamlText, 200, {
@@ -220,7 +216,7 @@ adminRoute.post('/config/import', async (c) => {
   }
 
   // 落库前先过 PIN：文件即将被写进 settings 表（含 api_key 明文）
-  await requirePin(c, body.pin)
+  await requireUserSecret(c, body.pin)
 
   // 正式导入前重跑完整校验：dry-run 与确认之间服务端状态可能被并发修改
   //（如中立 Agent 已被改名），fail-fast 而不是应用过期数据。
@@ -395,28 +391,28 @@ adminRoute.get('/users', async (c) => {
     .offset(offset)
     .all()
 
-  // Fetch OIDC bindings for all listed users
-  const usernames = rows.map((r: typeof users.$inferSelect) => r.username)
-  const allBindings = usernames.length > 0
-    ? await db.select().from(userOidcBindings)
-        .where(sql`${userOidcBindings.user_id} IN (${sql.join(usernames.map((u: string) => sql`${u}`), sql`, `)})`)
+  // Fetch OIDC bindings for all listed users（稳定 id 关联）
+  const userIds = rows.map((r: typeof users.$inferSelect) => r.id)
+  const allBindings = userIds.length > 0
+    ? await db.select().from(oidcIdentityLinks)
+        .where(sql`${oidcIdentityLinks.userId} IN (${sql.join(userIds.map((id: string) => sql`${id}`), sql`, `)})`)
         .all()
     : []
   const bindingsByUser = new Map<string, string[]>()
   for (const b of allBindings) {
-    if (!bindingsByUser.has(b.user_id)) bindingsByUser.set(b.user_id, [])
-    bindingsByUser.get(b.user_id)!.push(b.provider_id)
+    if (!bindingsByUser.has(b.userId)) bindingsByUser.set(b.userId, [])
+    bindingsByUser.get(b.userId)!.push(b.provider)
   }
 
   // 本周用量（周额度账本，见 lib/quota.ts）：与用户列表同页返回，避免前端 N 次请求
   const weekStart = weekStartOf()
-  const usedRows = usernames.length > 0
+  const usedRows = userIds.length > 0
     ? await db.select({
         user_id: usageLedger.user_id,
         total: sql<number>`COALESCE(SUM(${usageLedger.tokens}), 0)`,
       })
         .from(usageLedger)
-        .where(sql`${usageLedger.week_start} = ${weekStart} AND ${usageLedger.user_id} IN (${sql.join(usernames.map((u: string) => sql`${u}`), sql`, `)})`)
+        .where(sql`${usageLedger.week_start} = ${weekStart} AND ${usageLedger.user_id} IN (${sql.join(userIds.map((id: string) => sql`${id}`), sql`, `)})`)
         .groupBy(usageLedger.user_id)
         .all()
     : []
@@ -429,10 +425,10 @@ adminRoute.get('/users', async (c) => {
       last_login_at: r.last_login_at,
       last_active_at: r.last_active_at ?? null,
       banned: r.banned,
-      oidc_providers: bindingsByUser.get(r.username) ?? [],
+      oidc_providers: bindingsByUser.get(r.id) ?? [],
       weekly_quota_mtok: r.weekly_quota_mtok ?? null,
       // 本周已用 token 数（积分由前端实时推算，不落库）
-      weekly_used_tokens: usedByUser.get(r.username) ?? 0,
+      weekly_used_tokens: usedByUser.get(r.id) ?? 0,
     })),
     total: total?.count ?? 0,
     page,
@@ -451,7 +447,7 @@ adminRoute.put('/users/:username/quota', async (c) => {
   const body = await c.req.json<{ weekly_quota_mtok?: number | null }>()
   const raw = body.weekly_quota_mtok
   const value = typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? Math.round(raw) : null
-  await db.update(users).set({ weekly_quota_mtok: value }).where(eq(users.username, username)).run()
+  await db.update(users).set({ weekly_quota_mtok: value }).where(eq(users.id, existing.id)).run()
   return c.json({ success: true, weekly_quota_mtok: value })
 })
 
@@ -482,10 +478,16 @@ adminRoute.get('/stats/cost', async (c) => {
   const byUser = new Map<string, number>()
   const byDay = new Map<string, number>()
   let totalTokens = 0
+  // usage_ledger.user_id 现在是稳定 id；展示层映射回 username。
+  const userRows = (await db.select({ id: users.id, username: users.username }).from(users).all()) as Array<{
+    id: string
+    username: string
+  }>
+  const nameById = new Map<string, string>(userRows.map((u) => [u.id, u.username]))
   for (const r of rows as Array<{ user_id: string; created_at: number; tokens: number }>) {
     const tokens = Number(r.tokens)
     totalTokens += tokens
-    const owner = r.user_id || '（未知）'
+    const owner = nameById.get(r.user_id) || r.user_id || '（未知）'
     byUser.set(owner, (byUser.get(owner) ?? 0) + tokens)
     const key = dayKey(Number(r.created_at))
     byDay.set(key, (byDay.get(key) ?? 0) + tokens)
@@ -506,9 +508,9 @@ adminRoute.get('/stats/cost', async (c) => {
 // Ban / unban a user
 adminRoute.put('/users/:username/ban', async (c) => {
   const username = c.req.param('username')
-  const adminUser = (c as any).get('userId') as string
+  const adminUsername = c.get('username')
 
-  if (username === adminUser) {
+  if (username === adminUsername) {
     throw new ApiError(ErrCode.ADMIN_CANNOT_BAN_SELF)
   }
 
@@ -518,16 +520,22 @@ adminRoute.put('/users/:username/ban', async (c) => {
     throw new ApiError(ErrCode.ADMIN_USER_NOT_FOUND)
   }
 
-  await db.update(users).set({ banned }).where(eq(users.username, username)).run()
+  await db.update(users).set({ banned }).where(eq(users.id, existing.id)).run()
+  if (banned) {
+    // 封禁即时止损：吊销 refresh 链 + 主动断开已建立的 SSE 长连接。
+    const { sessions } = await getAuthBundle()
+    await sessions.revokeUser(existing.id)
+    closeUserSubscriptions(existing.id)
+  }
   return c.json({ success: true, banned })
 })
 
 // Delete a user and all their data
 adminRoute.delete('/users/:username', async (c) => {
   const username = c.req.param('username')
-  const adminUser = (c as any).get('userId') as string
+  const adminUsername = c.get('username')
 
-  if (username === adminUser) {
+  if (username === adminUsername) {
     throw new ApiError(ErrCode.ADMIN_CANNOT_DELETE_SELF)
   }
 
@@ -535,28 +543,36 @@ adminRoute.delete('/users/:username', async (c) => {
   if (!userRow) {
     throw new ApiError(ErrCode.ADMIN_USER_NOT_FOUND)
   }
+  const userId = userRow.id
 
   // Delete all conversations (cascades to messages, group_conversation_agents)
-  await db.delete(conversations).where(eq(conversations.user_id, username)).run()
+  await db.delete(conversations).where(eq(conversations.user_id, userId)).run()
   // Delete WeChat binding (initSqlite 显式 PRAGMA foreign_keys=OFF 以还原旧 sql.js
   // 宽松语义，故 cascade cannot be relied on — clean up explicitly).
-  await db.delete(wechatBindings).where(eq(wechatBindings.user_id, username)).run()
+  await db.delete(wechatBindings).where(eq(wechatBindings.user_id, userId)).run()
   // Delete QQ binding(s) + stop gateway connections for this user.
   // Batch delete qqGroupConversations instead of per-binding loop.
   const allQqBindings = await db.select().from(qqBindings)
-    .where(eq(qqBindings.user_id, username)).all()
+    .where(eq(qqBindings.user_id, userId)).all()
   const appIds = [...new Set(allQqBindings.map((b: typeof qqBindings.$inferSelect) => b.app_id).filter(Boolean))] as string[]
-  for (const b of allQqBindings) stopBotForUser(username, b.agent_id)
+  for (const b of allQqBindings) stopBotForUser(userId, b.agent_id)
   if (appIds.length > 0) {
     await db.delete(qqGroupConversations)
       .where(sql`${qqGroupConversations.app_id} IN (${sql.join(appIds.map((a: string) => sql`${a}`), sql`, `)})`)
       .run()
   }
-  await db.delete(qqBindings).where(eq(qqBindings.user_id, username)).run()
+  await db.delete(qqBindings).where(eq(qqBindings.user_id, userId)).run()
   // Delete user-agent memories
-  await db.delete(userAgentMemories).where(eq(userAgentMemories.user_id, username)).run()
+  await db.delete(userAgentMemories).where(eq(userAgentMemories.user_id, userId)).run()
+  // Auth 凭证/会话 + 旧绑定表（稳定 id 关联）
+  await db.delete(passwords).where(eq(passwords.userId, userId)).run()
+  await db.delete(oidcIdentityLinks).where(eq(oidcIdentityLinks.userId, userId)).run()
+  await db.delete(userOidcBindings).where(eq(userOidcBindings.user_id, userId)).run()
+  await db.delete(webauthnCredentials).where(eq(webauthnCredentials.userId, userId)).run()
+  await db.delete(refreshTokens).where(eq(refreshTokens.sub, userId)).run()
+  closeUserSubscriptions(userId)
   // Delete user record
-  await db.delete(users).where(eq(users.username, username)).run()
+  await db.delete(users).where(eq(users.id, userId)).run()
 
   return c.json({ success: true })
 })
@@ -564,9 +580,9 @@ adminRoute.delete('/users/:username', async (c) => {
 // Delete all user-agent memories for a user ("遗忘" / Forget)
 adminRoute.post('/users/:username/forget-memories', async (c) => {
   const username = c.req.param('username')
-  const adminUser = (c as any).get('userId') as string
+  const adminUsername = c.get('username')
 
-  if (username === adminUser) {
+  if (username === adminUsername) {
     throw new ApiError(ErrCode.ADMIN_CANNOT_FORGET_OWN)
   }
 
@@ -575,7 +591,7 @@ adminRoute.post('/users/:username/forget-memories', async (c) => {
     throw new ApiError(ErrCode.ADMIN_USER_NOT_FOUND)
   }
 
-  const count = await deleteUserMemories(username)
+  const count = await deleteUserMemories(userRow.id)
   return c.json({ success: true, deleted: count })
 })
 

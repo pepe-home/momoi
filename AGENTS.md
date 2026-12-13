@@ -4,7 +4,7 @@
 
 ## 概述
 
-- 本项目是什么：Momoi —— 用户通过 PIN / OIDC 登录后与 AI 对话，模型可按需调用内置工具、技能与 MCP；支持文件附件、多 Agent 群聊、世界模拟、TTS 语音、微信 / QQ 渠道、多设备 SSE 同步与管理员后台。
+- 本项目是什么：Momoi —— 用户通过密码 / Passkey（FIDO2）/ OIDC 登录后与 AI 对话，模型可按需调用内置工具、技能与 MCP；支持文件附件、多 Agent 群聊、世界模拟、TTS 语音、微信 / QQ 渠道、多设备 SSE 同步与管理员后台。
 - 形态：pnpm monorepo（`apps/*` + `packages/*`），纯 workspace 协议，无外部编排工具。
 - 文档职责：
   - `docs/PRD.md`：为什么做、做什么。
@@ -64,7 +64,7 @@ pnpm test         # 运行各包测试（server：提示词规则引擎单测 + 
 - API 客户端在 `apps/web/src/lib/api.ts`；服务端路由在 `apps/server/src/routes/`。
 - 共享类型以 `packages/shared/src/types.ts` 为唯一事实来源；提示词文本只在 `apps/server/src/prompts/`。
 - 敏感配置经 `settings` 表 + `.env` 双层覆盖；OIDC / WorkBuddy 凭据使用 `lib/encrypted-settings.ts` 加密落库。
-- 认证：PIN（PBKDF2）+ JWT（HttpOnly Cookie，14 天滑动续期）+ OIDC；管理员由 `ADMIN` 环境变量名单授权，复用用户 JWT。
+- 认证：homura auth（ADR-D78）——稳定 `users.id`；scrypt 密码（旧 PIN 透明迁移）+ Passkey/FIDO2 多密钥 + OIDC；session 为双 HttpOnly cookie（access + refresh rotate）。管理员由 `ADMIN` 环境变量名单授权。
 - 数据库：默认 SQLite（node:sqlite，单文件 `data/momoi.db`，每 commit fsync）；`DATABASE_URL` + `DATABASE_USER` + `DATABASE_SECRET` 同时存在时切换 PostgreSQL。Schema 见 `docs/ARCHITECTURE.md` 的「数据库 Schema」。
 
 ### 技能契约
@@ -84,7 +84,7 @@ pnpm test         # 运行各包测试（server：提示词规则引擎单测 + 
 | `apps/server/src/skills/` | 技能加载与注册 |
 | `apps/server/src/db/` | SQLite / PostgreSQL Schema 与迁移 |
 | `apps/server/src/lib/` | 认证、配置、配额、限流、实时总线、统计、CDN 等 |
-| `apps/server/src/middleware/` | 用户 JWT 认证 + 请求闸门 |
+| `apps/server/src/middleware/` | 用户身份 401 判定 + 请求闸门 |
 | `apps/web/src/` | React 前端（入口 `main.tsx`） |
 | `apps/web/src/components/` | UI 与业务组件（含 `shell/` 对话框外壳、`admin/` 管理面板） |
 | `apps/web/src/hooks/` | 聊天、面板、自动保存等 Hooks |

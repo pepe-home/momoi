@@ -5,46 +5,40 @@ import { Input } from '../ui/input'
 import { api } from '../../lib/api'
 import { errT } from '../../i18n'
 
-const PIN_MIN = 4
-const PIN_MAX = 8
+const MIN_PASSWORD = 8
 
 interface OidcRegisterScreenProps {
-  providerId: string
-  providerUserId: string
-  onLogin: (username: string, expiresAt?: number) => void
+  token: string
+  onLogin: (username: string) => void
 }
 
-export function OidcRegisterScreen({ providerId, providerUserId, onLogin }: OidcRegisterScreenProps) {
+export function OidcRegisterScreen({ token, onLogin }: OidcRegisterScreenProps) {
   const { t } = useTranslation()
   const [tab, setTab] = useState<'link' | 'create'>('link')
 
-  // Link tab state
   const [linkUsername, setLinkUsername] = useState('')
-  const [linkPin, setLinkPin] = useState('')
+  const [linkPassword, setLinkPassword] = useState('')
 
-  // Create tab state
   const [newUsername, setNewUsername] = useState('')
-  const [newPin, setNewPin] = useState('')
-  const [confirmPin, setConfirmPin] = useState('')
+  const [newPassword, setNewPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
 
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
 
   const handleLink = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!linkUsername.trim() || linkPin.length < PIN_MIN) return
-
+    if (!linkUsername.trim() || !linkPassword) return
     setLoading(true)
     setError('')
     try {
       const result = await api.oidcRegister({
-        provider_id: providerId,
-        provider_user_id: providerUserId,
+        token,
         action: 'link',
         username: linkUsername.trim(),
-        pin: linkPin,
+        password: linkPassword,
       })
-      onLogin(result.username, result.expires_at)
+      onLogin(result.username)
     } catch (err) {
       setError(errT(err))
     } finally {
@@ -55,26 +49,24 @@ export function OidcRegisterScreen({ providerId, providerUserId, onLogin }: Oidc
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!newUsername.trim()) return
-    if (newPin.length < PIN_MIN || newPin.length > PIN_MAX) {
-      setError(t('oidcRegister.pinFormatError'))
+    if (newPassword.length < MIN_PASSWORD) {
+      setError(t('oidcRegister.passwordFormatError'))
       return
     }
-    if (newPin !== confirmPin) {
-      setError(t('oidcRegister.pinMismatch'))
+    if (newPassword !== confirmPassword) {
+      setError(t('oidcRegister.passwordMismatch'))
       return
     }
-
     setLoading(true)
     setError('')
     try {
       const result = await api.oidcRegister({
-        provider_id: providerId,
-        provider_user_id: providerUserId,
+        token,
         action: 'create',
         username: newUsername.trim(),
-        pin: newPin,
+        password: newPassword,
       })
-      onLogin(result.username, result.expires_at)
+      onLogin(result.username)
     } catch (err) {
       setError(errT(err))
     } finally {
@@ -90,7 +82,6 @@ export function OidcRegisterScreen({ providerId, providerUserId, onLogin }: Oidc
           <p className="text-sm text-muted-foreground">{t('oidcRegister.subtitle')}</p>
         </div>
 
-        {/* Tab bar */}
         <div className="flex border-b">
           <button
             className={`flex-1 pb-2 text-sm font-medium border-b-2 transition-colors ${tab === 'link' ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
@@ -108,54 +99,53 @@ export function OidcRegisterScreen({ providerId, providerUserId, onLogin }: Oidc
 
         {tab === 'link' ? (
           <form onSubmit={handleLink} className="space-y-4">
+            <p className="text-sm text-muted-foreground">{t('oidcRegister.linkDescription')}</p>
             <Input
               autoFocus
-              placeholder={t('oidcRegister.usernamePlaceholder')}
+              placeholder={t('login.usernamePlaceholder')}
               value={linkUsername}
               onChange={(e) => setLinkUsername(e.target.value)}
               disabled={loading}
             />
             <Input
               type="password"
-              placeholder={t('login.pinPlaceholder')}
-              value={linkPin}
-              onChange={(e) => { setLinkPin(e.target.value.replace(/\D/g, '')) }}
-              maxLength={PIN_MAX}
+              placeholder={t('oidcRegister.passwordPlaceholder')}
+              value={linkPassword}
+              onChange={(e) => setLinkPassword(e.target.value)}
               disabled={loading}
             />
             {error && <p className="text-sm text-destructive">{error}</p>}
-            <Button type="submit" className="w-full" disabled={!linkUsername.trim() || linkPin.length < PIN_MIN || loading}>
-              {loading ? t('common.loading') : t('oidcRegister.linkExisting')}
+            <Button type="submit" className="w-full" disabled={!linkUsername.trim() || !linkPassword || loading}>
+              {loading ? t('common.loading') : t('oidcRegister.linkSubmit')}
             </Button>
           </form>
         ) : (
           <form onSubmit={handleCreate} className="space-y-4">
+            <p className="text-sm text-muted-foreground">{t('oidcRegister.createDescription')}</p>
             <Input
               autoFocus
-              placeholder={t('oidcRegister.usernamePlaceholder')}
+              placeholder={t('login.usernamePlaceholder')}
               value={newUsername}
               onChange={(e) => setNewUsername(e.target.value)}
               disabled={loading}
             />
             <Input
               type="password"
-              placeholder={t('oidcRegister.newPinPlaceholder')}
-              value={newPin}
-              onChange={(e) => { setNewPin(e.target.value.replace(/\D/g, '')) }}
-              maxLength={PIN_MAX}
+              placeholder={t('oidcRegister.passwordPlaceholder')}
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
               disabled={loading}
             />
             <Input
               type="password"
-              placeholder={t('oidcRegister.confirmPinPlaceholder')}
-              value={confirmPin}
-              onChange={(e) => { setConfirmPin(e.target.value.replace(/\D/g, '')) }}
-              maxLength={PIN_MAX}
+              placeholder={t('login.confirmPasswordPlaceholder')}
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
               disabled={loading}
             />
             {error && <p className="text-sm text-destructive">{error}</p>}
-            <Button type="submit" className="w-full" disabled={!newUsername.trim() || newPin.length < PIN_MIN || confirmPin.length < PIN_MIN || loading}>
-              {loading ? t('common.loading') : t('oidcRegister.createNew')}
+            <Button type="submit" className="w-full" disabled={!newUsername.trim() || !newPassword || !confirmPassword || loading}>
+              {loading ? t('common.loading') : t('oidcRegister.createSubmit')}
             </Button>
           </form>
         )}

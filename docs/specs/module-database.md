@@ -9,7 +9,7 @@
 - **本地模式（默认）**：SQLite 单文件数据库，通过 `node:sqlite`（Node 内置的 SQLite 绑定，Node ≥ 22.5）在 Node.js 进程中直接操作，每笔 commit 由 SQLite 自己 fsync 落盘（`synchronous=FULL`）。经 `@homurajs/db` 的 `createSqliteDb` 封装，Drizzle ORM（`drizzle-orm/node-sqlite`）提供类型安全的查询构建。
 - **远程模式**：PostgreSQL，当同时设置环境变量 `DATABASE_URL`、`DATABASE_USER`、`DATABASE_SECRET` 时自动启用，连接池上限 5。
 
-所有对话历史、配置、PIN 哈希、Agent 信息、用户账号、OIDC 绑定、微信绑定、MCP 服务器配置等均持久化存储。迁移策略采用 `CREATE TABLE IF NOT EXISTS` 建表 + `ALTER TABLE ADD COLUMN`（try/catch 安全）做增量列迁移，不引入外部迁移工具。
+所有对话历史、配置、密码哈希、Agent 信息、用户账号、OIDC 绑定、微信绑定、MCP 服务器配置等均持久化存储。迁移策略采用 `CREATE TABLE IF NOT EXISTS` 建表 + `ALTER TABLE ADD COLUMN`（try/catch 安全）做增量列迁移，不引入外部迁移工具。认证相关的稳定 id/业务表改写由 `db/migrate-auth.ts` 在启动时事务化执行。
 
 ## 架构与代码对应
 
@@ -148,25 +148,37 @@ db.$client.exec('PRAGMA busy_timeout = 5000')
 
 | 列名 | 类型 | 约束 | 说明 |
 |---|---|---|---|
-| `username` | TEXT | PRIMARY KEY | 用户名（全局唯一） |
-| `pin_hash` | TEXT | NOT NULL, DEFAULT '' | PBKDF2 哈希串（格式 `{salt}:{hash}`），空字符串 = 未设置 PIN |
+| `id` | TEXT | NOT NULL，UNIQUE `users_id_uidx` | 稳定身份 UUID；业务表一律关联它 |
+| `username` | TEXT | PRIMARY KEY | 登录名/展示名（可变） |
+| `pin_hash` | TEXT | NOT NULL, DEFAULT '' | **旧** PBKDF2 哈希串；仅用于首次登录透明迁移，之后不再写入 |
 | `first_login_at` | INTEGER | NOT NULL | 首次登录 Unix epoch 秒 |
 | `last_login_at` | INTEGER | NOT NULL | 最近登录 Unix epoch 秒 |
 | `banned` | INTEGER (SQLite) / BOOLEAN (PG) | NOT NULL, DEFAULT 0 / FALSE | 是否被封禁 |
 
-> 此表替代了此前 `settings` 表中 `pin:{username}` 键的设计，将用户身份数据集中管理。
+> 2026-12 认证换装（ADR-D78）：身份锚点从 `username` 改为 `id`；密码存 `passwords`（scrypt），
+> 旧 `pin_hash` 仅用于透明迁移。完整模型见 `module-auth.md`。
 
-### user_oidc_bindings — OIDC 绑定
+### oidc_identity_links — OIDC 绑定
 
 | 列名 | 类型 | 约束 | 说明 |
 |---|---|---|---|
 | `id` | TEXT | PRIMARY KEY | 绑定记录 UUID |
-| `user_id` | TEXT | NOT NULL | 关联的本地用户名 |
-| `provider_id` | TEXT | NOT NULL | OIDC 提供商标识 |
-| `provider_user_id` | TEXT | NOT NULL | 在 OIDC 提供商端的用户 ID |
-| `created_at` | INTEGER | NOT NULL | 绑定创建时间 Unix epoch 秒 |
+| `user_id` | TEXT | NOT NULL | 稳定 user id |
+| `provider` | TEXT | NOT NULL | OIDC 提供商标识 |
+| `provider_sub` | TEXT | NOT NULL | IdP 的 sub |
+| `raw_profile` | TEXT | — | 上游快照（可空） |
+| `created_at` | INTEGER | NOT NULL | 绑定创建时间 epoch 毫秒 |
 
-**唯一约束**：`UNIQUE(provider_id, provider_user_id)` — 同一提供商下的同一外部账号只能绑定一个本地用户。
+**唯一约束**：`UNIQUE(provider, provider_sub)`；索引 `oidc_links_user_idx(user_id)`。
+
+> 旧表 `user_oidc_bindings` 由启动迁移复制到本表后保留作回滚，新代码不再读取。
+
+### 其余 auth 表（由 homura 形状决定）
+
+- `passwords(user_id PK, password_hash, created_at, updated_at)` — scrypt
+- `webauthn_credentials(id PK, user_id, public_key, counter, device_type, backed_up, transports, display_name, created_at, last_used_at)`
+- `refresh_tokens(token_hash PK, family_id, sid, sub, expires_at, used_at, profile)`
+- 除业务表外，auth 表时间列为 epoch 毫秒。
 
 ### wechat_bindings — 微信绑定
 
@@ -276,6 +288,7 @@ export const mcpServers = sqliteTable('mcp_servers', {
 })
 
 export const users = sqliteTable('users', {
+  id: text('id').notNull(),
   username: text('username').primaryKey(),
   pin_hash: text('pin_hash').notNull().default(''),
   first_login_at: integer('first_login_at').notNull(),
@@ -283,6 +296,7 @@ export const users = sqliteTable('users', {
   banned: integer('banned', { mode: 'boolean' }).notNull().default(false),
 })
 
+// 旧绑定表保留作回滚；新代码用 @homurajs/auth/tables 的 oidcIdentityLinks
 export const userOauthBindings = sqliteTable('user_oidc_bindings', {
   id: text('id').primaryKey(),
   user_id: text('user_id').notNull(),
@@ -423,22 +437,16 @@ const msg = {
 
 ### 用户创建与登录追踪
 
-`users` 表通过 `trackUserLogin()` 维护首次/最近登录时间：
+`users` 表通过 `touchUserLogin()` 维护最近登录时间：
 
-- 用户首次出现时 INSERT（`pin_hash` 为空，表示未设置 PIN）
-- 用户已有记录时 UPDATE `last_login_at`
-- PIN 设置/修改通过 UPDATE `pin_hash` 完成
+- 建户时显式写入稳定 `id`（UUID）与首次/最近登录时间
+- 已有记录时 UPDATE `last_login_at`（按 `users.id`）
+- 密码写入 `passwords`（scrypt）；旧 `pin_hash` 只在透明迁移时读取/保留
 
 ### 用户名重命名
 
-`POST /api/user/rename` 级联更新 4 张表的 `user_id`/`username` 字段：
-
-| 表 | 字段 |
-|---|---|
-| `users` | `username` (PK) |
-| `conversations` | `user_id` |
-| `user_oidc_bindings` | `user_id` |
-| `wechat_bindings` | `user_id` |
+`POST /api/user/rename` 只更新 `users.username`；`users.id` 稳定，业务表与 session 无需级联。
+管理员名单（`ADMIN` env）按 username，改名后需同步 env。
 
 ### 工作区清理
 

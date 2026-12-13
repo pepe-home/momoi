@@ -44,7 +44,7 @@ function SummaryRow({ title, children }: { title: string; children: React.ReactN
 }
 
 /**
- * PIN 输入表单：导出弹窗的主体、导入确认弹窗的第二步共用。
+ * 密码输入表单：导出弹窗的主体、导入确认弹窗的第二步共用。
  * 导出与导入各自挂一次实例（导出走独立 Dialog，导入原地切换视图），
  * 避免 Radix 弹窗嵌套的焦点陷阱问题。
  */
@@ -61,21 +61,19 @@ function PinForm({ descKey, submitKey, onSubmit, error, loading }: {
   return (
     <form
       className="space-y-3"
-      onSubmit={(e) => { e.preventDefault(); if (pin.length >= 4) onSubmit(pin) }}
+      onSubmit={(e) => { e.preventDefault(); if (pin.length >= 1) onSubmit(pin) }}
     >
       <p className="text-xs text-muted-foreground">{t(descKey)}</p>
       <Input
         type="password"
         autoFocus
-        inputMode="numeric"
-        placeholder={t('login.pinPlaceholder')}
+        placeholder={t('login.passwordPlaceholder')}
         value={pin}
-        onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))}
-        maxLength={8}
+        onChange={(e) => setPin(e.target.value)}
         disabled={loading}
       />
       {error && <p className="text-sm text-destructive">{error}</p>}
-      <Button type="submit" className="w-full" disabled={loading || pin.length < 4}>
+      <Button type="submit" className="w-full" disabled={loading || pin.length < 1}>
         {loading ? t('settings.configPinVerifying') : t(submitKey)}
       </Button>
     </form>
@@ -98,7 +96,7 @@ export function ConfigTransfer() {
 
   /** PIN 相关错误分流：PIN 本身错 → 内联红字（不弹 toast，好让用户就地重输） */
   const handlePinError = (err: unknown) => {
-    if (isApiError(err) && err.code === 'AUTH_INVALID_PIN') setPinError(t('login.pinError'))
+    if (isApiError(err) && err.code === 'AUTH_INVALID_PASSWORD') setPinError(errT(err))
     else setPinError(errT(err))
   }
 
