@@ -1,6 +1,6 @@
 # Momoi
 
-轻量级、可自托管的 Web AI 智能体平台：PIN 登录后与 AI 对话，模型可调用工具、技能与 MCP，支持文件附件、多 Agent 群聊、世界模拟、TTS 语音、微信 / QQ 渠道与多设备实时同步。
+轻量级、可自托管的 Web AI 智能体平台：密码 / Passkey（FIDO2）/ OIDC 登录后与 AI 对话，模型可调用工具、技能与 MCP，支持文件附件、多 Agent 群聊、世界模拟、TTS 语音、微信 / QQ 渠道与多设备实时同步。
 
 ## 这是什么？
 
@@ -26,6 +26,8 @@
 
 管理后台通过侧栏设置入口进入，仅 `ADMIN` 名单内用户可见。
 
+> Passkey 需要配置 `WEBAUTHN_RP_ID` / `WEBAUTHN_ORIGIN`（见 `.env.example`）。
+
 ## 当前状态
 
 - 阶段：开发中（`0.1.0`），功能持续演进。
@@ -37,5 +39,5 @@
 ## 核心技术
 
 - 语言 / 框架：TypeScript、React 19、Hono 4、Vite 8 / vp（Vite+）、Tailwind CSS + shadcn/ui。
-- 关键依赖：Pi Agent Core（Agent 循环与工具执行）、Drizzle ORM、SQLite（node:sqlite）/ PostgreSQL、SSE、JWT + PBKDF2 PIN、OIDC、GPT-SoVITS / CosyVoice。
+- 关键依赖：Pi Agent Core（Agent 循环与工具执行）、Drizzle ORM、SQLite（node:sqlite）/ PostgreSQL、SSE、homura auth（scrypt 密码 + Passkey/FIDO2 + OIDC + refresh rotate）、GPT-SoVITS / CosyVoice。
 - 模块与数据流见 `docs/ARCHITECTURE.md`；功能定位见 `docs/PRD.md`；技术决策见 `docs/DECISIONS.md`；模块契约见 `docs/specs/`。

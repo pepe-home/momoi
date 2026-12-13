@@ -44,9 +44,9 @@ routes/conversations.ts
   └── middleware/userAuth.ts
 
 routes/admin.ts
-  ├── lib/auth.ts（JWT + ADMIN 名单）
+  ├── lib/auth.ts（homura session + ADMIN 名单）
   ├── lib/config.ts（配置 + Agent CRUD + MCP CRUD + TTS）
-  ├── lib/config-transfer.ts（YAML 导入导出 + PIN 二次校验）
+  ├── lib/config-transfer.ts（YAML 导入导出 + 密码二次校验）
   ├── prompts/（目录 / 单片段 / 预览）
   ├── ai/workbuddy/（扫码登录 / 凭证状态 / 退出）
   ├── ai/models.ts（上游模型目录聚合）
@@ -73,15 +73,15 @@ routes/workspaces.ts（分组工作区 CRUD + 成员会话列表）
 routes/upload.ts → middleware/userAuth.ts + 附件落盘
 
 routes/user.ts
-  ├── lib/auth.ts（PIN / JWT）
-  ├── db/index.ts（users）
-  ├── lib/rateLimiter.ts（PIN 失败封禁）
+  ├── lib/auth.ts（homura PasswordProvider / SessionManager / bridge）
+  ├── db/index.ts（users, passwords）
+  ├── lib/rateLimiter.ts（登录失败封禁）
   └── lib/quota.ts（周额度）
 
 routes/oidc.ts
-  ├── lib/auth.ts（signUserToken, setAuthCookie, verifyUserToken, hashPin）
-  ├── lib/oidc-discovery.ts + lib/oidc-verify.ts
-  ├── db/index.ts（users, user_oidc_bindings）
+  ├── lib/auth.ts（loginUser, verifyUserSecret, getAuthBundle）
+  ├── lib/oidc-discovery.ts + @homurajs/auth OidcClient
+  ├── db/index.ts（users, oidc_identity_links）
   └── lib/config.ts（oidc_providers, oidc_registration_open）
 
 routes/voice.ts → middleware/userAuth.ts + lib/config.ts（Agent 声音配置）
@@ -139,7 +139,8 @@ lib/realtime.ts（进程内事件总线）
 ```
 App
 ├── LoginScreen
-│     ├── PIN 登录（用户名 + PIN 输入 / 设置）
+│     ├── 密码登录（用户名 + 密码输入 / 注册）
+│     ├── Passkey 登录（无用户名）
 │     └── OIDC 登录（/api/oidc/providers）
 ├── Sidebar
 │     ├── 工作区列表（每个列表首项为「新建」）

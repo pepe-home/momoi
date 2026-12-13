@@ -556,7 +556,6 @@ export function useChat() {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            'X-User': encodeURIComponent(getUser() || ''),
           },
           body: JSON.stringify({
             message: text,

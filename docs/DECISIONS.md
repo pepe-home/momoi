@@ -79,3 +79,4 @@
 | ADR-D75 | 智能体立绘采用「绝对定位占位层 + 高度扣减消息层」，而非重构 ChatPanel | 已采纳 | [decisions/10-build-quota.md](decisions/10-build-quota.md#adr-d75) |
 | ADR-D76 | 不做横向扩展——单实例是显式架构约束，不是待修缺陷 | 已采纳 | [decisions/10-build-quota.md](decisions/10-build-quota.md#adr-d76) |
 | ADR-D77 | 限流分桶 + 周额度用 token 账本 | 已采纳 | [decisions/10-build-quota.md](decisions/10-build-quota.md#adr-d77) |
+| ADR-D78 | 认证内核换装 homura auth——稳定 user id + password/OIDC/FIDO2 | 已采纳 | [decisions/11-auth-homura.md](decisions/11-auth-homura.md) |

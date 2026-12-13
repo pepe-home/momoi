@@ -1,254 +1,273 @@
 import { Hono } from 'hono'
+import type { Context } from 'hono'
+import { getCookie } from 'hono/cookie'
+import { eq } from 'drizzle-orm'
 import { ErrCode } from '@momoi/shared/errors'
-import { db, users, userOidcBindings, wechatBindings, qqBindings, conversations } from '../db/index.js'
-import { eq, and } from 'drizzle-orm'
-import { hashPin, verifyPin, signUserToken, isAdmin, setAuthCookie, clearAuthCookie } from '../lib/auth.js'
+import { db, passwords, users } from '../db/index.js'
+import { env, isDirectRegistrationOpen, isOidcRegistrationOpen } from '../lib/config.js'
+import {
+  clearSessionCookies,
+  getAuthBundle,
+  isAdmin,
+  isUserBannedById,
+  loginUser,
+  setSessionCookies,
+  touchUserActivity,
+  touchUserLogin,
+  verifyUserSecret,
+} from '../lib/auth.js'
 import { ApiError } from '../lib/apiError.js'
 import { userAuthMiddleware } from '../middleware/userAuth.js'
-import { isDirectRegistrationOpen, isOidcRegistrationOpen } from '../lib/config.js'
 import { getClientIp, checkIpBlocked, recordPinFailure, clearPinFailures } from '../lib/rateLimiter.js'
-import { getMyQuota, getDefaultNewUserQuota } from '../lib/quota.js'
-import { stopBotForUser, startBotForUser } from '../im/qq/manager.js'
+import { getMyQuota } from '../lib/quota.js'
 
 export const userRoute = new Hono()
 
-const PIN_RE = /^\d{4,8}$/
+const MIN_PASSWORD_LENGTH = 8
 
-function getUsername(c: any): string {
-  const raw = c.req.header('x-user') || ''
+function getUsername(c: Context): string {
+  const raw = c.req.query('username') ?? c.req.header('x-user') ?? ''
   try { return decodeURIComponent(raw) } catch { return raw }
 }
 
-async function trackUserLogin(username: string) {
-  const now = Math.floor(Date.now() / 1000)
-  const existing = await db.select().from(users).where(eq(users.username, username)).get()
-  if (existing) {
-    await db.update(users).set({ last_login_at: now }).where(eq(users.username, username)).run()
-  } else {
-    const defaultQuota = await getDefaultNewUserQuota()
-    await db.insert(users).values({ username, pin_hash: '', first_login_at: now, last_login_at: now, banned: false, weekly_quota_mtok: defaultQuota }).run()
-  }
+function bodySecret(body: { password?: unknown; pin?: unknown }): string {
+  if (typeof body.password === 'string') return body.password
+  if (typeof body.pin === 'string') return body.pin
+  return ''
 }
 
-export async function trackUserActivity(username: string) {
-  const now = Math.floor(Date.now() / 1000)
-  await db.update(users).set({ last_active_at: now }).where(eq(users.username, username)).run()
+/** 兼容旧名：路由内部仍用它更新 last_active_at。 */
+export async function trackUserActivity(userId: string): Promise<void> {
+  await touchUserActivity(userId)
 }
 
 // Current user info — used by the client to detect admin status
 userRoute.get('/me', userAuthMiddleware, async (c) => {
-  const username = (c as any).get('userId') as string
-  // 积分余额：侧栏用户菜单第一项展示（见 lib/quota.ts）。失败开放，不阻塞身份返回。
-  const quota = await getMyQuota(username)
-  return c.json({ username, is_admin: isAdmin(username), quota })
+  const userId = c.get('userId')
+  const row = await db.select().from(users).where(eq(users.id, userId)).get()
+  if (!row) throw new ApiError(ErrCode.USER_DISABLED)
+  const quota = await getMyQuota(userId)
+  return c.json({
+    username: row.username,
+    is_admin: isAdmin(row.username),
+    quota,
+    webauthn_enabled: Boolean(env.WEBAUTHN_RP_ID && env.WEBAUTHN_ORIGIN.length > 0),
+  })
 })
 
-// Refresh — exchange a still-valid token for a fresh 14-day one (sliding session).
-// The server keeps no token registry: the old token stays valid until its own
-// expiry; renewal is purely re-issuance. New token goes out via Set-Cookie only
-// (never in the response body — the body must stay readable-by-XSS-free).
-userRoute.post('/refresh', userAuthMiddleware, async (c) => {
-  const username = (c as any).get('userId') as string
-  const result = await signUserToken(username)
-  setAuthCookie(c, result.token)
-  return c.json({ expires_at: result.expires_at })
+// Public: which login methods are available (login screen passkey button)
+userRoute.get('/methods', (c) => {
+  return c.json({
+    password: true,
+    webauthn: Boolean(env.WEBAUTHN_RP_ID && env.WEBAUTHN_ORIGIN.length > 0),
+  })
 })
 
-// Logout — clear the HttpOnly cookie (client JS cannot touch it, so this must
-// be done server-side). Idempotent: safe to call without a valid session.
-userRoute.post('/logout', (c) => {
-  clearAuthCookie(c)
+// Refresh — rotate the session pair from the HttpOnly refresh cookie.
+userRoute.post('/refresh', async (c) => {
+  const { sessions } = await getAuthBundle()
+  const refreshToken = getCookie(c, sessions.cookies.refresh)
+  if (!refreshToken) throw new ApiError(ErrCode.UNAUTHORIZED)
+  const rotated = await sessions.refresh(refreshToken)
+  if (!rotated) throw new ApiError(ErrCode.AUTH_INVALID_TOKEN)
+  await setSessionCookies(c, rotated)
   return c.json({ success: true })
 })
 
-// Check whether the user has set a PIN
+// Logout — revoke current session family + clear both cookies.
+userRoute.post('/logout', async (c) => {
+  const { sessions } = await getAuthBundle()
+  const claims = c.get('auth')
+  if (claims?.sid) await sessions.revokeSession(claims.sid)
+  await clearSessionCookies(c)
+  return c.json({ success: true })
+})
+
+// Check whether the user has set a password (legacy pin_hash counts as migratable)
 userRoute.get('/status', async (c) => {
   const username = getUsername(c)
   if (!username) throw new ApiError(ErrCode.USER_NAME_REQUIRED)
   const row = await db.select().from(users).where(eq(users.username, username)).get()
+  let hasPassword = false
+  if (row) {
+    const pw = await db
+      .select({ userId: passwords.userId })
+      .from(passwords)
+      .where(eq(passwords.userId, row.id))
+      .get()
+    hasPassword = Boolean(pw)
+  }
   const [directOpen, oidcOpen] = await Promise.all([isDirectRegistrationOpen(), isOidcRegistrationOpen()])
-  return c.json({ has_pin: !!(row?.pin_hash), direct_registration_open: directOpen, oidc_registration_open: oidcOpen })
+  return c.json({
+    has_password: hasPassword || Boolean(row?.pin_hash),
+    // 旧字段：前端/旧客户端仍可读；语义等价于「有可登录凭据」
+    has_pin: Boolean(row?.pin_hash),
+    direct_registration_open: directOpen,
+    oidc_registration_open: oidcOpen,
+  })
 })
 
-// Verify PIN and return JWT
+// Verify password (legacy PIN is transparently migrated on first success)
 userRoute.post('/verify', async (c) => {
-  const username = getUsername(c)
-  if (!username) throw new ApiError(ErrCode.USER_NAME_REQUIRED)
+  const body = (await c.req.json<{ username?: string; password?: string; pin?: string }>().catch(() => ({}))) as {
+    username?: string
+    password?: string
+    pin?: string
+  }
+  const loginName = body.username?.trim() || getUsername(c)
+  const secret = bodySecret(body)
+  if (!loginName) throw new ApiError(ErrCode.USER_NAME_REQUIRED)
+  if (!secret) throw new ApiError(ErrCode.USER_PASSWORD_FORMAT)
 
   const ip = getClientIp(c)
   const blocked = checkIpBlocked(ip)
-  if (blocked) {
-    throw new ApiError(ErrCode.USER_RATE_LIMITED, { seconds: blocked.seconds })
+  if (blocked) throw new ApiError(ErrCode.USER_RATE_LIMITED, { seconds: blocked.seconds })
+
+  const user = await verifyUserSecret(loginName, secret)
+  if (!user) {
+    recordPinFailure(ip)
+    throw new ApiError(ErrCode.AUTH_INVALID_PASSWORD)
   }
-
-  const { pin } = await c.req.json<{ pin: string }>()
-  if (!pin || !PIN_RE.test(pin)) {
-    throw new ApiError(ErrCode.USER_PIN_FORMAT)
-  }
-
-  const userRow = await db.select().from(users).where(eq(users.username, username)).get()
-  if (!userRow?.pin_hash) throw new ApiError(ErrCode.USER_PIN_NOT_SET)
-
-  // Reject disabled accounts before issuing a token
-  if (userRow.banned) {
+  if (await isUserBannedById(user.id)) {
     throw new ApiError(ErrCode.USER_DISABLED)
   }
 
-  if (!verifyPin(pin, userRow.pin_hash)) {
-    recordPinFailure(ip)
-    throw new ApiError(ErrCode.AUTH_INVALID_PIN)
-  }
-
   clearPinFailures(ip)
-  await trackUserLogin(username)
-  const result = await signUserToken(username)
-  setAuthCookie(c, result.token)
-  return c.json({ expires_at: result.expires_at })
+  await touchUserLogin(user.id)
+  await loginUser(c, user)
+  return c.json({ success: true, user: { username: user.username } })
 })
 
-// Set PIN for the first time (no old PIN required)
-userRoute.post('/set-pin', async (c) => {
-  const username = getUsername(c)
-  if (!username) throw new ApiError(ErrCode.USER_NAME_REQUIRED)
-
-  const { pin } = await c.req.json<{ pin: string }>()
-  if (!pin || !PIN_RE.test(pin)) {
-    throw new ApiError(ErrCode.USER_PIN_FORMAT)
+// Register (direct registration gate). `/set-pin` kept as a legacy alias.
+async function registerHandler(c: Context) {
+  const body = (await c.req.json<{ username?: string; password?: string; pin?: string }>().catch(() => ({}))) as {
+    username?: string
+    password?: string
+    pin?: string
   }
+  const username = body.username?.trim()
+  const secret = bodySecret(body)
+  if (!username || !secret) throw new ApiError(ErrCode.USER_PASSWORD_FORMAT)
+  if (secret.length < MIN_PASSWORD_LENGTH) throw new ApiError(ErrCode.USER_PASSWORD_FORMAT)
 
-  // Check registration gate — only new users (no PIN yet) are blocked when closed
+  const { password, userStore } = await getAuthBundle()
   const existing = await db.select().from(users).where(eq(users.username, username)).get()
-  if (!existing?.pin_hash) {
+
+  if (!existing) {
     const registrationOpen = await isDirectRegistrationOpen()
-    if (!registrationOpen) {
-      throw new ApiError(ErrCode.USER_REGISTRATION_CLOSED)
-    }
+    if (!registrationOpen) throw new ApiError(ErrCode.USER_REGISTRATION_CLOSED)
+    const user = await userStore.create({ username })
+    await password.setPassword(user.id, secret)
+    await touchUserLogin(user.id)
+    await loginUser(c, user)
+    return c.json({ success: true, user: { username: user.username } })
   }
 
-  if (existing?.pin_hash) {
-    throw new ApiError(ErrCode.USER_PIN_ALREADY_SET)
-  }
+  // 已存在：只有「无任何凭据」的占位行才允许补设密码
+  const pw = await db
+    .select({ userId: passwords.userId })
+    .from(passwords)
+    .where(eq(passwords.userId, existing.id))
+    .get()
+  if (pw || existing.pin_hash) throw new ApiError(ErrCode.USER_PASSWORD_ALREADY_SET)
+  if (existing.banned) throw new ApiError(ErrCode.USER_DISABLED)
+  if (!(await isDirectRegistrationOpen())) throw new ApiError(ErrCode.USER_REGISTRATION_CLOSED)
 
-  // Reject disabled accounts before issuing a token
-  if (existing?.banned) {
-    throw new ApiError(ErrCode.USER_DISABLED)
-  }
-
-  const hashed = hashPin(pin)
   const now = Math.floor(Date.now() / 1000)
+  await db.update(users).set({ last_login_at: now }).where(eq(users.id, existing.id)).run()
+  await password.setPassword(existing.id, secret)
+  const user = await userStore.findById(existing.id)
+  if (!user) throw new ApiError(ErrCode.USER_DISABLED)
+  await loginUser(c, user)
+  return c.json({ success: true, user: { username: user.username } })
+}
 
-  // Atomic write: INSERT with pin_hash already set, or UPDATE an orphan row.
-  // Never persist an empty pin_hash — a crash at any point leaves no half-written user.
-  if (existing) {
-    await db.update(users).set({ pin_hash: hashed, last_login_at: now }).where(eq(users.username, username)).run()
-  } else {
-    const defaultQuota = await getDefaultNewUserQuota()
-    await db.insert(users).values({ username, pin_hash: hashed, first_login_at: now, last_login_at: now, banned: false, weekly_quota_mtok: defaultQuota }).run()
+userRoute.post('/register', registerHandler)
+userRoute.post('/set-pin', registerHandler)
+
+// Change password (legacy PIN accepted as old secret)
+async function changePasswordHandler(c: Context) {
+  const userId = c.get('userId') as string
+  const body = (await c.req
+    .json<{ oldPassword?: string; old_pin?: string; newPassword?: string; new_pin?: string }>()
+    .catch(() => ({}))) as {
+    oldPassword?: string
+    old_pin?: string
+    newPassword?: string
+    new_pin?: string
   }
+  const oldSecret = body.oldPassword ?? body.old_pin ?? ''
+  const newSecret = body.newPassword ?? body.new_pin ?? ''
+  if (!oldSecret || !newSecret) throw new ApiError(ErrCode.USER_PASSWORD_FORMAT)
+  if (newSecret.length < MIN_PASSWORD_LENGTH) throw new ApiError(ErrCode.USER_PASSWORD_FORMAT)
 
-  const result = await signUserToken(username)
-  setAuthCookie(c, result.token)
-  return c.json({ expires_at: result.expires_at })
-})
+  const { password, userStore, sessions } = await getAuthBundle()
+  const user = await userStore.findById(userId)
+  if (!user?.username) throw new ApiError(ErrCode.USER_DISABLED)
 
-// Change PIN (requires old PIN)
-userRoute.post('/change-pin', async (c) => {
-  const username = getUsername(c)
-  if (!username) throw new ApiError(ErrCode.USER_NAME_REQUIRED)
+  const verified = await verifyUserSecret(user.username, oldSecret)
+  if (!verified) throw new ApiError(ErrCode.AUTH_INVALID_CURRENT_PASSWORD)
 
-  const ip = getClientIp(c)
-  const blocked = checkIpBlocked(ip)
-  if (blocked) {
-    throw new ApiError(ErrCode.USER_RATE_LIMITED, { seconds: blocked.seconds })
-  }
-
-  const { old_pin, new_pin } = await c.req.json<{ old_pin: string; new_pin: string }>()
-  if (!old_pin || !PIN_RE.test(old_pin) || !new_pin || !PIN_RE.test(new_pin)) {
-    throw new ApiError(ErrCode.USER_PIN_FORMAT)
-  }
-
-  const userRow = await db.select().from(users).where(eq(users.username, username)).get()
-  if (!userRow?.pin_hash) throw new ApiError(ErrCode.USER_PIN_NOT_SET)
-
-  if (!verifyPin(old_pin, userRow.pin_hash)) {
-    recordPinFailure(ip)
-    throw new ApiError(ErrCode.AUTH_INVALID_CURRENT_PIN)
-  }
-
-  clearPinFailures(ip)
-  const hashed = hashPin(new_pin)
-  await db.update(users).set({ pin_hash: hashed }).where(eq(users.username, username)).run()
-
+  await password.setPassword(userId, newSecret)
+  // 改密后吊销该用户所有 refresh token，并给当前会话重新签发。
+  await sessions.revokeUser(userId)
+  await loginUser(c, user)
   return c.json({ success: true })
-})
+}
 
-// ---- Rename user ----
+userRoute.post('/change-password', changePasswordHandler)
+userRoute.post('/change-pin', changePasswordHandler)
+
+// ---- Rename user（username 仅展示；id 稳定，无需级联/重登）----
 
 userRoute.post('/rename', userAuthMiddleware, async (c) => {
-  const oldUsername = (c as any).get('userId') as string
+  const userId = c.get('userId')
   const { new_username } = await c.req.json<{ new_username: string }>()
-  if (!new_username || !new_username.trim()) {
-    throw new ApiError(ErrCode.USER_RENAME_REQUIRED)
-  }
+  if (!new_username || !new_username.trim()) throw new ApiError(ErrCode.USER_RENAME_REQUIRED)
   const newName = new_username.trim()
-  if (newName === oldUsername) throw new ApiError(ErrCode.USER_RENAME_SAME)
+  const current = await db.select().from(users).where(eq(users.id, userId)).get()
+  if (!current) throw new ApiError(ErrCode.USER_DISABLED)
+  if (newName === current.username) throw new ApiError(ErrCode.USER_RENAME_SAME)
 
   const conflict = await db.select().from(users).where(eq(users.username, newName)).get()
   if (conflict) throw new ApiError(ErrCode.USER_NAME_TAKEN)
 
   const now = Math.floor(Date.now() / 1000)
-  await db.update(users).set({ username: newName, last_login_at: now }).where(eq(users.username, oldUsername)).run()
-  await db.update(conversations).set({ user_id: newName }).where(eq(conversations.user_id, oldUsername)).run()
-  await db.update(userOidcBindings).set({ user_id: newName }).where(eq(userOidcBindings.user_id, oldUsername)).run()
-  await db.update(wechatBindings).set({ user_id: newName }).where(eq(wechatBindings.user_id, oldUsername)).run()
-  // QQ per-agent 绑定下需遍历全部 binding 行：旧 key 停、新 key 起。
-  // 先查再更名，避免改名后旧 user_id 查不到。
-  const oldQqBindings = await db.select().from(qqBindings)
-    .where(eq(qqBindings.user_id, oldUsername)).all()
-  for (const b of oldQqBindings) {
-    stopBotForUser(oldUsername, b.agent_id)
-  }
-  await db.update(qqBindings).set({ user_id: newName }).where(eq(qqBindings.user_id, oldUsername)).run()
-  for (const b of oldQqBindings) {
-    void startBotForUser(newName, b.agent_id).catch((e) => {
-      console.error(`[qq] failed to restart bot after rename ${oldUsername} → ${newName} agent=${b.agent_id}:`, e instanceof Error ? e.message : e)
-    })
-  }
-
-  const result = await signUserToken(newName)
-  setAuthCookie(c, result.token)
-  return c.json({ username: newName, expires_at: result.expires_at })
+  await db.update(users).set({ username: newName, last_login_at: now }).where(eq(users.id, userId)).run()
+  return c.json({ username: newName })
 })
 
 // ---- OIDC bindings (linked accounts) ----
 
 userRoute.get('/oidc-bindings', userAuthMiddleware, async (c) => {
-  const username = (c as any).get('userId') as string
-  const bindings = await db.select({
-    id: userOidcBindings.id,
-    provider_id: userOidcBindings.provider_id,
-    created_at: userOidcBindings.created_at,
-  }).from(userOidcBindings).where(eq(userOidcBindings.user_id, username)).all()
-  return c.json({ bindings })
+  const userId = c.get('userId')
+  const { linkStore } = await getAuthBundle()
+  const links = await linkStore.findByUserId(userId)
+  return c.json({
+    bindings: links.map((l) => ({ id: l.id, provider_id: l.provider, created_at: l.createdAt })),
+  })
 })
 
 userRoute.delete('/oidc-bindings/:id', userAuthMiddleware, async (c) => {
-  const username = (c as any).get('userId') as string
+  const userId = c.get('userId')
   const bindingId = c.req.param('id')
+  if (!bindingId) throw new ApiError(ErrCode.USER_BINDING_NOT_FOUND)
+  const { linkStore, passwordStore, credentialStore } = await getAuthBundle()
 
-  const binding = await db.select().from(userOidcBindings).where(eq(userOidcBindings.id, bindingId)).get()
+  const links = await linkStore.findByUserId(userId)
+  const binding = links.find((l) => l.id === bindingId)
   if (!binding) throw new ApiError(ErrCode.USER_BINDING_NOT_FOUND)
-  if (binding.user_id !== username) throw new ApiError(ErrCode.USER_BINDING_NOT_OWNED)
 
-  // Ensure at least one login method remains (PIN or other binding)
-  const userRow = await db.select().from(users).where(eq(users.username, username)).get()
-  const allBindings = await db.select().from(userOidcBindings)
-    .where(eq(userOidcBindings.user_id, username)).all()
-  const otherBindings = allBindings.filter((b: { id: string }) => b.id !== bindingId)
-  if (!userRow?.pin_hash && otherBindings.length === 0) {
+  // Ensure at least one login method remains (password / other OIDC / passkey)
+  const [pw, creds] = await Promise.all([
+    passwordStore.findByUserId(userId),
+    credentialStore.findByUserId(userId),
+  ])
+  const others = links.filter((l) => l.id !== bindingId)
+  if (!pw && creds.length === 0 && others.length === 0) {
     throw new ApiError(ErrCode.USER_CANNOT_REMOVE_ONLY_LOGIN)
   }
 
-  await db.delete(userOidcBindings).where(eq(userOidcBindings.id, bindingId)).run()
+  await linkStore.delete(bindingId)
   return c.json({ success: true })
 })

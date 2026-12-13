@@ -2,26 +2,14 @@ import { toApiError } from './apiError'
 
 const BASE = ''
 
-// Auth transport: the JWT lives in an HttpOnly cookie the browser attaches to
-// every same-origin request automatically — JS never touches the token, so XSS
-// cannot read or exfiltrate it. localStorage only keeps non-secret session
-// metadata: the username and the token expiry (for renewal scheduling).
+// Auth transport: homura session cookies (homura_at/homura_rt) are HttpOnly;
+// the browser attaches them to every same-origin request automatically. JS never
+// touches the tokens, so XSS cannot read or exfiltrate them. localStorage only
+// keeps the non-secret display username.
 
 export function getUser(): string | null {
   if (typeof window === 'undefined') return null
   return localStorage.getItem('user')
-}
-
-export function setSessionExpiry(expiresAt?: number) {
-  if (expiresAt) localStorage.setItem('token_expires_at', String(expiresAt))
-  else localStorage.removeItem('token_expires_at')
-}
-
-export function getTokenExpiresAt(): number | null {
-  if (typeof window === 'undefined') return null
-  const raw = localStorage.getItem('token_expires_at')
-  const n = raw ? Number(raw) : 0
-  return Number.isFinite(n) && n > 0 ? n : null
 }
 
 /** Wipe the persisted session metadata (also drops the legacy 'token' key) */
@@ -160,11 +148,21 @@ export function getDeviceIdForRequest(): string | null {
 }
 
 // Endpoints where 401 means "wrong credentials", not "session expired" —
-// a wrong-PIN attempt must never trigger the expired-session logout path.
-// 这些端点上的 401 表示"凭据本身不对"，不是会话过期——若按通用路径处理，
-// 用户只是打错一次 PIN 就会被清会话登出。配置导出/导入现在是 PIN 门控的
-// 步进校验端点，同样归入此类。
-const CREDENTIALS_ENDPOINTS = ['/api/user/verify', '/api/user/change-pin', '/api/admin/config/export', '/api/admin/config/import']
+// a wrong password / passkey assertion must never trigger the expired-session
+// logout path. 这些端点上的 401 表示"凭据本身不对"，不是会话过期——若按通用
+// 路径处理，用户只是打错一次密码就会被清会话登出。配置导出/导入现在是密码
+// 门控的步进校验端点，同样归入此类。
+const CREDENTIALS_ENDPOINTS = [
+  '/api/user/verify',
+  '/api/user/register',
+  '/api/user/set-pin',
+  '/api/user/change-password',
+  '/api/user/change-pin',
+  '/api/user/webauthn/login/options',
+  '/api/user/webauthn/login/verify',
+  '/api/admin/config/export',
+  '/api/admin/config/import',
+]
 
 /**
  * 401 统一处理：非凭据端点清会话 + 发节流的 auth:expired。
@@ -180,17 +178,14 @@ export function handleAuthOn401(path: string, startedAt: number, status: number)
 }
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
-  const user = getUser()
   const optsHeaders = (options?.headers as Record<string, string>) || {}
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     ...optsHeaders,
   }
-  if (user && !optsHeaders['X-User'] && !optsHeaders['x-user']) {
-    headers['X-User'] = encodeURIComponent(user)
-  }
-  // The HttpOnly cookie rides along on same-origin fetches — no manual
+  // The HttpOnly cookies ride along on same-origin fetches — no manual
   // Authorization header needed (or possible: JS cannot read the cookie).
+  // Username is passed explicitly in body/query for the few public endpoints.
 
   const startedAt = Date.now()
   const res = await fetch(`${BASE}${path}`, {
@@ -204,36 +199,43 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
   return res.json()
 }
 
+export interface WebauthnCredentialInfo {
+  id: string
+  displayName: string | null
+  deviceType: string
+  backedUp: boolean
+  createdAt: number
+  lastUsedAt: number | null
+}
+
 export const api = {
   // Generic GET helper
   get: <T>(path: string) => request<T>(path),
   // User Auth
-  getUserStatus: (username: string) => request<{ has_pin: boolean; direct_registration_open: boolean; oidc_registration_open: boolean }>(`/api/user/status?username=${encodeURIComponent(username)}`, {
-    headers: { 'X-User': encodeURIComponent(username) }
-  }),
-  // Token arrives via Set-Cookie (HttpOnly); the body only carries the expiry
-  verifyPin: (username: string, pin: string) => request<{ expires_at: number }>('/api/user/verify', {
+  getAuthMethods: () => request<{ password: boolean; webauthn: boolean }>('/api/user/methods'),
+  getUserStatus: (username: string) => request<{ has_password: boolean; has_pin: boolean; direct_registration_open: boolean; oidc_registration_open: boolean }>(
+    `/api/user/status?username=${encodeURIComponent(username)}`
+  ),
+  // Session arrives via Set-Cookie (HttpOnly); the body only carries user info.
+  verifyPassword: (username: string, password: string) => request<{ success: boolean; user: { username: string } }>('/api/user/verify', {
     method: 'POST',
-    body: JSON.stringify({ pin }),
-    headers: { 'X-User': encodeURIComponent(username) }
+    body: JSON.stringify({ username, password }),
   }),
-  setPin: (username: string, pin: string) => request<{ expires_at: number }>('/api/user/set-pin', {
+  registerPassword: (username: string, password: string) => request<{ success: boolean; user: { username: string } }>('/api/user/register', {
     method: 'POST',
-    body: JSON.stringify({ pin }),
-    headers: { 'X-User': encodeURIComponent(username) }
+    body: JSON.stringify({ username, password }),
   }),
-  changePin: (username: string, oldPin: string, newPin: string) => request<{ success: boolean }>('/api/user/change-pin', {
+  changePassword: (oldPassword: string, newPassword: string) => request<{ success: boolean }>('/api/user/change-password', {
     method: 'POST',
-    body: JSON.stringify({ old_pin: oldPin, new_pin: newPin }),
-    headers: { 'X-User': encodeURIComponent(username) }
+    body: JSON.stringify({ oldPassword, newPassword }),
   }),
   // Current user info (admin status detection)
-  getMe: () => request<{ username: string; is_admin: boolean; quota?: import('@momoi/shared/types').MyQuotaInfo | null }>('/api/user/me'),
-  // Exchange a still-valid cookie for a fresh 14-day one (sliding session renewal)
-  refreshToken: () => request<{ expires_at: number }>('/api/user/refresh', { method: 'POST' }),
-  // Clear the HttpOnly cookie server-side (JS cannot delete it itself)
+  getMe: () => request<{ username: string; is_admin: boolean; quota?: import('@momoi/shared/types').MyQuotaInfo | null; webauthn_enabled?: boolean }>('/api/user/me'),
+  // Rotate the session pair from the refresh cookie (middleware also does this transparently)
+  refreshToken: () => request<{ success: boolean }>('/api/user/refresh', { method: 'POST' }),
+  // Clear the HttpOnly cookies server-side (JS cannot delete them itself)
   logout: () => request<{ success: boolean }>('/api/user/logout', { method: 'POST' }),
-  renameUser: (newUsername: string) => request<{ username: string; expires_at: number }>(
+  renameUser: (newUsername: string) => request<{ username: string }>(
     '/api/user/rename',
     { method: 'POST', body: JSON.stringify({ new_username: newUsername }) }
   ),
@@ -244,10 +246,43 @@ export const api = {
     `/api/user/oidc-bindings/${bindingId}`,
     { method: 'DELETE' }
   ),
-  oidcRegister: (data: { provider_id: string; provider_user_id: string; action: 'link' | 'create'; username: string; pin: string }) => request<{ username: string; expires_at: number }>(
+  oidcRegister: (data: { token: string; action: 'link' | 'create'; username: string; password: string }) => request<{ username: string }>(
     '/api/oidc/register',
     { method: 'POST', body: JSON.stringify(data) }
   ),
+
+  // ── WebAuthn / Passkey ─────────────────────────────
+  webauthnRegisterOptions: () =>
+    request<Record<string, unknown> & { challengeKey: string }>('/api/user/webauthn/register/options', {
+      method: 'POST',
+    }),
+  webauthnRegisterVerify: (response: unknown, displayName?: string, challengeKey?: string) =>
+    request<{ success: boolean; credential_id: string }>('/api/user/webauthn/register/verify', {
+      method: 'POST',
+      body: JSON.stringify({ response, displayName, challengeKey }),
+    }),
+  webauthnLoginOptions: (userId?: string) =>
+    request<Record<string, unknown> & { challengeKey: string }>('/api/user/webauthn/login/options', {
+      method: 'POST',
+      body: JSON.stringify(userId ? { userId } : {}),
+    }),
+  webauthnLoginVerify: (response: unknown, challengeKey?: string) =>
+    request<{ success: boolean; user: { username: string } }>('/api/user/webauthn/login/verify', {
+      method: 'POST',
+      body: JSON.stringify({ response, challengeKey }),
+    }),
+  listWebauthnCredentials: () =>
+    request<{ credentials: WebauthnCredentialInfo[] }>('/api/user/webauthn/credentials'),
+  renameWebauthnCredential: (credentialId: string, displayName: string) =>
+    request<{ success: boolean }>('/api/user/webauthn/credentials/rename', {
+      method: 'POST',
+      body: JSON.stringify({ credentialId, displayName }),
+    }),
+  deleteWebauthnCredential: (credentialId: string) =>
+    request<{ success: boolean }>('/api/user/webauthn/credentials/delete', {
+      method: 'POST',
+      body: JSON.stringify({ credentialId }),
+    }),
 
   // Conversations
   // 列表**不含** conversation.stats（状态条快照只随会话详情下发）——别在这里读它，

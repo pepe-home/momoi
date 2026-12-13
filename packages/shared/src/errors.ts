@@ -38,16 +38,24 @@ export enum ErrCode {
   AUTH_INVALID_PIN = 'AUTH_INVALID_PIN',
   /** 修改 PIN 时旧 PIN 错误 */
   AUTH_INVALID_CURRENT_PIN = 'AUTH_INVALID_CURRENT_PIN',
+  /** 登录密码错误（PIN 透明迁移后的主路径） */
+  AUTH_INVALID_PASSWORD = 'AUTH_INVALID_PASSWORD',
+  /** 修改密码时旧密码错误 */
+  AUTH_INVALID_CURRENT_PASSWORD = 'AUTH_INVALID_CURRENT_PASSWORD',
 
   // ---- USER（user.ts + oauth.ts 共用） ----
   USER_NAME_REQUIRED = 'USER_NAME_REQUIRED',
   /** IP 因连续 PIN 错误被封禁；params.seconds = 剩余秒数 */
   USER_RATE_LIMITED = 'USER_RATE_LIMITED',
   USER_PIN_FORMAT = 'USER_PIN_FORMAT',
+  /** 密码格式不合法（新密码至少 8 位） */
+  USER_PASSWORD_FORMAT = 'USER_PASSWORD_FORMAT',
   USER_PIN_NOT_SET = 'USER_PIN_NOT_SET',
   USER_DISABLED = 'USER_DISABLED',
   USER_REGISTRATION_CLOSED = 'USER_REGISTRATION_CLOSED',
   USER_PIN_ALREADY_SET = 'USER_PIN_ALREADY_SET',
+  /** 已存在可登录凭据，不能重复注册 */
+  USER_PASSWORD_ALREADY_SET = 'USER_PASSWORD_ALREADY_SET',
   USER_NAME_TAKEN = 'USER_NAME_TAKEN',
   USER_RENAME_REQUIRED = 'USER_RENAME_REQUIRED',
   USER_RENAME_SAME = 'USER_RENAME_SAME',
@@ -77,6 +85,16 @@ export enum ErrCode {
   OIDC_ALREADY_LINKED = 'OIDC_ALREADY_LINKED',
   OIDC_ACCOUNT_NOT_FOUND = 'OIDC_ACCOUNT_NOT_FOUND',
   OIDC_ACCOUNT_NO_PIN = 'OIDC_ACCOUNT_NO_PIN',
+  /** OIDC 注册 pending 票据无效/已过期 */
+  OIDC_INVALID_PENDING = 'OIDC_INVALID_PENDING',
+
+  // ---- WEBAUTHN（Passkey / FIDO2）----
+  /** 注册/登录/凭证管理失败；params.detail = 底层原因 */
+  WEBAUTHN_FAILED = 'WEBAUTHN_FAILED',
+  /** WebAuthn 未启用 */
+  WEBAUTHN_NOT_ENABLED = 'WEBAUTHN_NOT_ENABLED',
+  /** 不能删除最后一把且没有其它登录方式的密钥 */
+  WEBAUTHN_LAST_CREDENTIAL = 'WEBAUTHN_LAST_CREDENTIAL',
 
   // ---- CONV（会话） ----
   /** 会话不存在或无权访问（13 处收敛；upload 路由同语义） */
@@ -307,6 +325,8 @@ export const ERR_REGISTRY: Readonly<Record<ErrCode, ErrMeta>> = {
   [ErrCode.AUTH_FORBIDDEN]: { status: 403 },
   [ErrCode.AUTH_INVALID_PIN]: { status: 401 },
   [ErrCode.AUTH_INVALID_CURRENT_PIN]: { status: 401 },
+  [ErrCode.AUTH_INVALID_PASSWORD]: { status: 401 },
+  [ErrCode.AUTH_INVALID_CURRENT_PASSWORD]: { status: 401 },
 
   // USER
   [ErrCode.USER_NAME_REQUIRED]: { status: 400 },
@@ -314,10 +334,12 @@ export const ERR_REGISTRY: Readonly<Record<ErrCode, ErrMeta>> = {
   [ErrCode.RATE_LIMIT_EXCEEDED]: { status: 429, params: ['retry_after'] },
   [ErrCode.QUOTA_EXCEEDED]: { status: 429, params: ['reset_at', 'scope'] },
   [ErrCode.USER_PIN_FORMAT]: { status: 400 },
+  [ErrCode.USER_PASSWORD_FORMAT]: { status: 400 },
   [ErrCode.USER_PIN_NOT_SET]: { status: 404 },
   [ErrCode.USER_DISABLED]: { status: 403 },
   [ErrCode.USER_REGISTRATION_CLOSED]: { status: 403 },
   [ErrCode.USER_PIN_ALREADY_SET]: { status: 409 },
+  [ErrCode.USER_PASSWORD_ALREADY_SET]: { status: 409 },
   [ErrCode.USER_NAME_TAKEN]: { status: 409 },
   [ErrCode.USER_RENAME_REQUIRED]: { status: 400 },
   [ErrCode.USER_RENAME_SAME]: { status: 400 },
@@ -338,6 +360,12 @@ export const ERR_REGISTRY: Readonly<Record<ErrCode, ErrMeta>> = {
   [ErrCode.OIDC_ALREADY_LINKED]: { status: 409 },
   [ErrCode.OIDC_ACCOUNT_NOT_FOUND]: { status: 404 },
   [ErrCode.OIDC_ACCOUNT_NO_PIN]: { status: 400 },
+  [ErrCode.OIDC_INVALID_PENDING]: { status: 400 },
+
+  // ---- WEBAUTHN ----
+  [ErrCode.WEBAUTHN_FAILED]: { status: 400, params: ['detail'] },
+  [ErrCode.WEBAUTHN_NOT_ENABLED]: { status: 403 },
+  [ErrCode.WEBAUTHN_LAST_CREDENTIAL]: { status: 409 },
 
   // CONV
   [ErrCode.CONV_NOT_FOUND]: { status: 404 },

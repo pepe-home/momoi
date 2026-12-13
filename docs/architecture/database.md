@@ -75,8 +75,9 @@ mcp_servers
 └── created_at INTEGER
 
 users
+├── id TEXT                        -- 稳定身份 UUID（唯一索引）
 ├── username TEXT PRIMARY KEY
-├── pin_hash TEXT                  -- PBKDF2
+├── pin_hash TEXT                  -- 旧 PBKDF2，仅透明迁移
 ├── first_login_at / last_login_at INTEGER
 ├── last_active_at INTEGER
 ├── banned INTEGER/BOOLEAN
@@ -91,13 +92,17 @@ usage_ledger                       -- 周额度账本（纯追加）
 ├── week_start INTEGER             -- 归属自然周周一 00:00（本地时区）
 └── created_at INTEGER
 
-user_oidc_bindings
+oidc_identity_links
 ├── id TEXT PRIMARY KEY
-├── user_id TEXT
-├── provider_id TEXT
-├── provider_user_id TEXT
-├── created_at INTEGER
-└── UNIQUE (provider_id, provider_user_id)
+├── user_id TEXT                   -- 稳定 user id
+├── provider TEXT
+├── provider_sub TEXT
+├── raw_profile TEXT
+├── created_at INTEGER             -- epoch ms
+└── UNIQUE (provider, provider_sub)
+
+passwords / webauthn_credentials / refresh_tokens
+  -- homura auth 表；列名与 @homurajs/auth stores 原生 SQL 对齐（见 module-auth.md）
 
 wechat_bindings
 ├── user_id TEXT PRIMARY KEY

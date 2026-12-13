@@ -8,5 +8,6 @@ allowBuilds:
   protobufjs: true
 
 minimumReleaseAgeExclude:
-  - '@homurajs/core@26.10.14'
-  - '@homurajs/db@26.10.14'
+  - '@homurajs/core@26.12.13'
+  - '@homurajs/db@26.12.13'
+  - '@homurajs/auth@26.12.13'

@@ -45,4 +45,8 @@ export const {
   worlds,
   workspaces,
   usageLedger,
+  passwords,
+  oidcIdentityLinks,
+  webauthnCredentials,
+  refreshTokens,
 } = result.schema

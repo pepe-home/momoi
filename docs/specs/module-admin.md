@@ -4,7 +4,7 @@
 
 ### 概述
 
-管理员由 `.env` 的 `ADMIN` 环境变量指定（逗号分隔的用户名名单，如 `ADMIN=xrl,咕咕,k3p0`），进程生命周期内固定，修改需停机改 `.env` 重启；留空或缺省即无管理员，不影响运行。管理员系统提供全局配置管理能力与数据统计面板，所有配置变更通过管理员 API 持久化到 SQLite。用户认证（PIN）另见 `module-auth.md`。
+管理员由 `.env` 的 `ADMIN` 环境变量指定（逗号分隔的用户名名单，如 `ADMIN=xrl,咕咕,k3p0`），进程生命周期内固定，修改需停机改 `.env` 重启；留空或缺省即无管理员，不影响运行。管理员系统提供全局配置管理能力与数据统计面板，所有配置变更通过管理员 API 持久化到 SQLite。用户认证（密码 / Passkey / OIDC）另见 `module-auth.md`。
 
 ## 架构与代码对应
 
@@ -25,11 +25,11 @@
 ### 认证流程
 
 ```
-管理员登录（普通用户 PIN 流程）
+管理员登录（普通用户密码 / Passkey / OIDC）
   → 获得用户 JWT（14 天，role:'user'；剩余不足一半时客户端自动续期）
 
 访问管理端点
-  → HttpOnly Cookie momoi_token 自动携带
+  → homura session cookie（homura_at/homura_rt）自动携带
   → adminAuthMiddleware 验证 JWT 签名
   → isAdmin(username) 检查 env.ADMIN 名单
   → 通过则继续处理；无效 token → 401；有效用户但不在名单 → 403
@@ -95,7 +95,7 @@
 
 8 个标签页，顺序即 `AdminPanelMain.tsx` 的 `ADMIN_TABS` 数组顺序（数组驱动标签渲染与内容分发；默认落地页是硬编码的 `DEFAULT_ADMIN_TAB = 'gateway'`，与数组顺序无关）：
 
-1. **配置**（`config`）— 设置数据的 YAML 导出/导入；两个方向都需 PIN 二次校验（见 `module-config.md`）
+1. **配置**（`config`）— 设置数据的 YAML 导出/导入；两个方向都需密码二次校验（见 `module-config.md`）
 2. **网关**（`gateway`）— API 地址、密钥（`type=password` 遮挡 + 明文切换）、模型上下文窗口、功能开关、分桶限流与周额度
 3. **体验**（`experience`）— 应用名称、Favicon（上传转 base64）、聊天背景图、首页推荐问题、聊天常用追问
 4. **智能体**（`agent`）— Agent 列表 / 创建 / 编辑 / 删除（中立 Agent 不可删除，名称/头像不可修改）

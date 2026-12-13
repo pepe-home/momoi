@@ -1,4 +1,5 @@
 import './lib/env.js'
+import { randomUUID } from 'node:crypto'
 import { Hono } from 'hono'
 import { serve } from '@hono/node-server'
 import { cors } from 'hono/cors'
@@ -6,6 +7,7 @@ import { logger } from 'hono/logger'
 
 import { env, bootstrapAgents } from './lib/config.js'
 import { registerErrorHandlers } from './lib/errorHandler.js'
+import { getSessionMiddleware, momoiIdentityBridge } from './lib/auth.js'
 import { restGateMiddleware } from './middleware/requestGate.js'
 import { warnIfMultiInstanceSuspected } from './lib/process-state.js'
 import { STAND_ALONE } from './lib/standalone.js'
@@ -16,7 +18,7 @@ import { db, users } from './db/index.js'
 if (STAND_ALONE) {
   const now = Math.floor(Date.now() / 1000)
   await db.insert(users)
-    .values({ username: 'admin', pin_hash: '', first_login_at: now, last_login_at: now, banned: false })
+    .values({ id: randomUUID(), username: 'admin', pin_hash: '', first_login_at: now, last_login_at: now, banned: false })
     .onConflictDoNothing()
     .run()
 }
@@ -31,6 +33,7 @@ import { chatRoute } from './routes/chat.js'
 import { uploadRoute } from './routes/upload.js'
 import { userRoute } from './routes/user.js'
 import { standAloneUserRoute } from './routes/user-standalone.js'
+import { webauthnRoute } from './routes/webauthn.js'
 import { filesRoute } from './routes/files.js'
 import { workspacesRoute } from './routes/workspaces.js'
 import { groupRoute } from './routes/group.js'
@@ -61,6 +64,10 @@ app.use('*', cors({
 // 错误序列化收口（onError/notFound 详见 lib/errorHandler.ts 与 docs/specs/module-errors.md）
 registerErrorHandlers(app)
 
+// homura session：验签/透明 rotate → claims；bridge 注入 userId（稳定 id）/username 并查封禁。
+app.use('*', await getSessionMiddleware())
+app.use('*', momoiIdentityBridge)
+
 // 普通桶限流：覆盖 /api/*（聊天入口由 routes/chat.ts 的生成桶负责，/api/events 长连接排除）。
 // 阈值与开关在后台「网关」页；见 middleware/requestGate.ts。
 app.use('/api/*', restGateMiddleware())
@@ -75,6 +82,9 @@ app.route('/api/upload', uploadRoute)
 // the minimal /me endpoint exists. WeChat/QQ bridge routes stay mounted —
 // binding is an IM capability, not Momoi auth, and binds to the 'admin' user.
 app.route('/api/user', STAND_ALONE ? standAloneUserRoute : userRoute)
+if (!STAND_ALONE && env.WEBAUTHN_RP_ID && env.WEBAUTHN_ORIGIN.length > 0) {
+  app.route('/api/user/webauthn', webauthnRoute)
+}
 // 会话工作区文件下载。旧前缀 /api/workspace 作为永久别名保留——历史 URL 持久化在
 // messages.attachments / tool trace 里，别名避免其 404（详见 docs/specs/module-workspace.md）。
 app.route('/api/files', filesRoute)

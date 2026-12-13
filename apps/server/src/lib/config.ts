@@ -25,6 +25,19 @@ export const env = {
   // Optional JWT signing secret. When empty, a random secret is generated once
   // and persisted in the settings table (stable across restarts).
   JWT_SECRET: process.env.JWT_SECRET || '',
+  // Browser-facing SPA origin whitelist (comma-separated). Used for OIDC redirect
+  // URI derivation / returnTo validation; empty = fall back to Origin/Referer.
+  APP_ORIGIN: (process.env.APP_ORIGIN || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean),
+  // WebAuthn / FIDO2 RP config. Empty RP_ID/ORIGIN = WebAuthn disabled.
+  WEBAUTHN_RP_ID: process.env.WEBAUTHN_RP_ID || '',
+  WEBAUTHN_RP_NAME: process.env.WEBAUTHN_RP_NAME || '',
+  WEBAUTHN_ORIGIN: (process.env.WEBAUTHN_ORIGIN || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean),
   OPENAI_BASE_URL: process.env.OPENAI_BASE_URL || DEFAULT_API_ENDPOINT,
   OPENAI_API_KEY: process.env.OPENAI_API_KEY || '',
   OPENAI_MODEL: process.env.OPENAI_MODEL || DEFAULT_MODEL,

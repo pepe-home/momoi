@@ -89,6 +89,7 @@ export const MIGRATION_SQL = `
   );
 
   CREATE TABLE IF NOT EXISTS users (
+    id TEXT,
     username TEXT PRIMARY KEY,
     pin_hash TEXT NOT NULL DEFAULT '',
     first_login_at INTEGER NOT NULL,
@@ -105,6 +106,47 @@ export const MIGRATION_SQL = `
     provider_user_id TEXT NOT NULL,
     created_at INTEGER NOT NULL,
     UNIQUE(provider_id, provider_user_id)
+  );
+
+  -- ── homura auth 表（列名与 @homurajs/auth stores 的原生 SQL 对齐）──
+  CREATE TABLE IF NOT EXISTS passwords (
+    user_id TEXT PRIMARY KEY,
+    password_hash TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS oidc_identity_links (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    provider_sub TEXT NOT NULL,
+    raw_profile TEXT,
+    created_at INTEGER NOT NULL,
+    UNIQUE(provider, provider_sub)
+  );
+
+  CREATE TABLE IF NOT EXISTS webauthn_credentials (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    public_key TEXT NOT NULL,
+    counter INTEGER NOT NULL,
+    device_type TEXT NOT NULL,
+    backed_up INTEGER NOT NULL,
+    transports TEXT,
+    display_name TEXT,
+    created_at INTEGER NOT NULL,
+    last_used_at INTEGER
+  );
+
+  CREATE TABLE IF NOT EXISTS refresh_tokens (
+    token_hash TEXT PRIMARY KEY,
+    family_id TEXT NOT NULL,
+    sid TEXT NOT NULL,
+    sub TEXT NOT NULL,
+    expires_at INTEGER NOT NULL,
+    used_at INTEGER,
+    profile TEXT
   );
 
   CREATE TABLE IF NOT EXISTS wechat_bindings (
@@ -173,4 +215,9 @@ export const MIGRATION_SQL = `
   CREATE INDEX IF NOT EXISTS idx_wechat_bindings_conv ON wechat_bindings(conversation_id);
   CREATE INDEX IF NOT EXISTS idx_oidc_user ON user_oidc_bindings(user_id);
   CREATE INDEX IF NOT EXISTS idx_user_agent_memories ON user_agent_memories(user_id, agent_id);
-  CREATE INDEX IF NOT EXISTS idx_workspaces_user ON workspaces(user_id);`
+  CREATE INDEX IF NOT EXISTS idx_workspaces_user ON workspaces(user_id);
+  CREATE INDEX IF NOT EXISTS oidc_links_user_idx ON oidc_identity_links(user_id);
+  CREATE UNIQUE INDEX IF NOT EXISTS oidc_links_provider_sub_uidx ON oidc_identity_links(provider, provider_sub);
+  CREATE INDEX IF NOT EXISTS webauthn_creds_user_idx ON webauthn_credentials(user_id);
+  CREATE INDEX IF NOT EXISTS refresh_tokens_family_idx ON refresh_tokens(family_id);
+  CREATE INDEX IF NOT EXISTS refresh_tokens_sub_idx ON refresh_tokens(sub);`

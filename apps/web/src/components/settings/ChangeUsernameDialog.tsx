@@ -9,8 +9,8 @@ import { errT } from '../../i18n'
 interface ChangeUsernameDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
-  username: string
-  onDone: (newUsername: string, expiresAt: number) => void
+  username: string | null
+  onDone: (newUsername: string) => void
 }
 
 export function ChangeUsernameDialog({ open, onOpenChange, username, onDone }: ChangeUsernameDialogProps) {
@@ -38,7 +38,7 @@ export function ChangeUsernameDialog({ open, onOpenChange, username, onDone }: C
       const result = await api.renameUser(newUsername.trim())
       setSuccess(true)
       setTimeout(() => {
-        onDone(result.username, result.expires_at)
+        onDone(result.username)
         onOpenChange(false)
       }, 1500)
     } catch (err) {
@@ -66,7 +66,7 @@ export function ChangeUsernameDialog({ open, onOpenChange, username, onDone }: C
               <label className="text-sm font-medium">{t('changeUsername.newUsernameLabel')}</label>
               <Input
                 autoFocus
-                placeholder={username}
+                placeholder={username ?? ''}
                 value={newUsername}
                 onChange={(e) => setNewUsername(e.target.value)}
                 disabled={loading}

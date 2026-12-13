@@ -101,16 +101,16 @@ initQqBots()（启动时恢复所有绑定连接）
     → 重定向授权页
   → 回调 GET /api/oidc/callback?code&state
     → 校验 state
-    → discovery 解析端点 → code 换 token → 拉 userinfo
-    → 查询 user_oidc_bindings
-      ├── 已绑定 → 签发 JWT Cookie → 回 SPA
-      ├── 已登录未绑定 → link 到当前账号
+    → discovery 解析端点 → OidcClient code 换 token → id_token 验签（HS256/JWKS）→ userinfo
+    → 查询 oidc_identity_links
+      ├── 已绑定 → 签发 homura session cookie → 回 SPA
+      ├── 已登录未绑定 → link 到当前稳定 user id
       └── 新用户 → 检查 oidc_registration_open
-            ├── 开放 → 注册页（link / create）
+            ├── 开放 → 注册页（link / create，一次性 pending 票据）
             └── 关闭 → 错误
   → POST /api/oidc/register
-    → action=link：验证已有账号 PIN + 绑定 + 签发 JWT
-    → action=create：创建用户 + 绑定 + 签发 JWT
+    → action=link：验证已有账号密码（旧 PIN 透传）+ 绑定 + 签发 session
+    → action=create：创建用户（稳定 id）+ 设置密码 + 绑定 + 签发 session
 ```
 
 ## 多设备实时同步流（SSE 事件通道）
@@ -197,22 +197,23 @@ TTS 配置（settings 表）：tts_api_endpoint, tts_provider
 
 ```
 用户打开应用
-  → localStorage 有 user + HttpOnly Cookie 有效？→ 直接进入
-  → 否 → LoginScreen
+  → sessionMiddleware 验 access / 透明 rotate
+  → momoiIdentityBridge 按 claims.sub 查 users、查封禁 → 注入 userId/username
+  → 无身份 → LoginScreen
     → 输入用户名
-    → GET /api/user/status → 有 PIN？
-      → 有 → POST /api/user/verify → Set-Cookie momoi_token（14 天）
-      → 无 → POST /api/user/set-pin → Set-Cookie
-  → 客户端仅存 username + expires_at（非机密）
-  → 剩余不足 7 天时 POST /api/user/refresh 滑动续期
+    → GET /api/user/status → 有密码（含旧 PIN）？
+      → 有 → POST /api/user/verify → Set-Cookie homura_at/homura_rt
+      → 无 → POST /api/user/register → Set-Cookie
+    → 或 Passkey：/api/user/webauthn/login/options → verify → Set-Cookie
+  → 客户端仅存 username（非机密）；不再有 expires_at 调度器
 ```
 
 ## 管理员鉴权流
 
 ```
-管理员登录（普通用户 PIN / OIDC）→ 用户 JWT
-  → adminAuthMiddleware：verifyUserToken + isAdmin(username)
-  → 名单内放行；无效 token 401；名单外 403
+管理员登录（普通用户密码 / Passkey / OIDC）→ homura session
+  → adminAuthMiddleware：userId 存在 + isAdmin(username)
+  → 名单内放行；无效/封禁 token 401；名单外 403
 客户端入口：GET /api/user/me → { username, is_admin }
   → 管理面板经 useAdminPanel 打开 #/settings/{tab}
   → 非管理员直输 #/settings 被路由守卫遣返

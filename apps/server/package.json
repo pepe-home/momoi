@@ -17,9 +17,12 @@
   "dependencies": {
     "@earendil-works/pi-agent-core": "^0.85.1",
     "@earendil-works/pi-ai": "^0.85.1",
-    "@homurajs/db": "26.10.14",
+    "@homurajs/auth": "26.12.13",
+    "@homurajs/core": "26.12.13",
+    "@homurajs/db": "26.12.13",
     "@hono/node-server": "^1.19.17",
     "@momoi/shared": "workspace:*",
+    "@simplewebauthn/server": "^11.0.0",
     "@sinclair/typebox": "^0.34.52",
     "adm-zip": "^0.6.0",
     "docx": "^9.7.1",

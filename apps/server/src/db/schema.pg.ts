@@ -1,4 +1,5 @@
-import { pgTable, text, integer, boolean, serial, primaryKey, index } from 'drizzle-orm/pg-core'
+import { pgTable, text, integer, boolean, serial, primaryKey, index, uniqueIndex } from 'drizzle-orm/pg-core'
+import { pgAuthTables } from '@homurajs/auth/tables'
 
 export const conversations = pgTable('conversations', {
   id: text('id').primaryKey(),
@@ -67,6 +68,8 @@ export const mcpServers = pgTable('mcp_servers', {
 })
 
 export const users = pgTable('users', {
+  /** 稳定身份 id（UUID）；业务表一律关联它，username 仅登录/展示 */
+  id: text('id').notNull(),
   username: text('username').primaryKey(),
   pin_hash: text('pin_hash').notNull().default(''),
   first_login_at: integer('first_login_at').notNull(),
@@ -75,7 +78,13 @@ export const users = pgTable('users', {
   banned: boolean('banned').notNull().default(false),
   /** 周额度（MTok/周）；NULL 或 0 = 不限制。与实例总额度先到者拦截。见 lib/quota.ts */
   weekly_quota_mtok: integer('weekly_quota_mtok'),
-})
+}, (t) => [uniqueIndex('users_id_uidx').on(t.id)])
+
+// ── homura auth 表（密码 / OIDC link / WebAuthn / refresh）──
+export const passwords = pgAuthTables.passwords
+export const oidcIdentityLinks = pgAuthTables.oidcIdentityLinks
+export const webauthnCredentials = pgAuthTables.webauthnCredentials
+export const refreshTokens = pgAuthTables.refreshTokens
 
 export const userOidcBindings = pgTable('user_oidc_bindings', {
   id: text('id').primaryKey(),
