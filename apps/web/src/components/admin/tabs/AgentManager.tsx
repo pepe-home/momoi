@@ -667,6 +667,7 @@ export const AgentManager = forwardRef<AgentManagerHandle>(function AgentManager
                       onChange={(v) => void handleBulkModelChange(v)}
                       disabled={bulkSaving}
                       mixed={isMixedModel}
+                      customCommit="blur"
                     />
                   </div>
                 </div>
