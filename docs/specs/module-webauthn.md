@@ -12,13 +12,21 @@ momoi 的 Passkey / FIDO2 登录与密钥管理，内部使用 `@homurajs/auth/w
 
 ## 配置
 
-| env | 说明 |
-|---|---|
-| `WEBAUTHN_RP_ID` | RP ID（通常是域名，如 `momoi.example.com`；本地 dev 用 `localhost`） |
-| `WEBAUTHN_RP_NAME` | 显示名（缺省用 RP_ID） |
-| `WEBAUTHN_ORIGIN` | 允许的浏览器 origin，逗号分隔（dev 需同时包含 `http://localhost:5173` 与 `http://localhost:11408`） |
+**默认开启，不通过环境变量配置。** RP 上下文按请求推导：
 
-三项缺任一 → WebAuthn 路由不挂载，`GET /api/user/methods` 返回 `webauthn:false`，登录页隐藏 Passkey 按钮。
+| 字段 | 取值 |
+|---|---|
+| `rpId` | 访问域名（`Host` / `X-Forwarded-Host`，去掉端口），如 `momoi.example.com` |
+| `rpName` | 注册用户的用户名（系统钥匙串里可区分同实例的不同账号） |
+| `origin` | 当前站点（`X-Forwarded-Proto` + `Host`）；生产只认该 origin |
+
+- dev / 本机（`NODE_ENV !== 'production'` 或 host 为 `localhost` / `127.0.0.1`）放宽：
+  额外接受 `http(s)://localhost:5173`、`http(s)://localhost:11408` 与请求 `Origin` 头，
+  兼容 Vite 代理（`changeOrigin`）导致 Host 与浏览器 origin 不一致。
+- 浏览器不接受 IP 作为 rpId：dev 请用 `localhost`（而非 `127.0.0.1`）；
+  通过裸 IP（如 `http://10.0.0.10:11408`）访问时 Passkey 不可用，部署在 HTTPS 域名后即可正常使用。
+- challenge 存储为进程内单例，provider 按请求新建（rpId / origin 各自不同），
+  options 与 verify 命中同一份 challenge。
 
 客户端依赖：`@simplewebauthn/browser`（web）；服务端 `@simplewebauthn/server`（server）。
 注册策略：`residentKey: 'required'`、`userVerification: 'preferred'`、`attestationType: 'none'`。
@@ -35,7 +43,7 @@ momoi 的 Passkey / FIDO2 登录与密钥管理，内部使用 `@homurajs/auth/w
 | POST | `/api/user/webauthn/credentials/rename` | 需登录 | body `{ credentialId, displayName }` |
 | POST | `/api/user/webauthn/credentials/delete` | 需登录 | body `{ credentialId }`；最后一把且无其它登录方式 → 409 |
 
-错误码：`WEBAUTHN_FAILED`（`params.detail`）、`WEBAUTHN_LAST_CREDENTIAL`、`WEBAUTHN_NOT_ENABLED`。
+错误码：`WEBAUTHN_FAILED`（`params.detail`）、`WEBAUTHN_LAST_CREDENTIAL`。
 
 ## 存储
 

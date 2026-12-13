@@ -67,7 +67,7 @@ export function App() {
   const [currentUser, setCurrentUser] = useState<string | null>(() => getUser())
   // Admin status of the logged-in user (ADMIN usernames from server .env)
   const [isAdminUser, setIsAdminUser] = useState(false)
-  // Passkey 是否可用（服务端是否配齐 WEBAUTHN_*）；决定侧栏「安全密钥」入口
+  // Passkey 是否可用（服务端默认开启，RP 由访问域名推导）；决定侧栏「安全密钥」入口
   const [webauthnEnabled, setWebauthnEnabled] = useState(false)
   // Stand-alone mode: null = unknown yet (waiting for /api/app-name), true =
   // single-user no-auth deployment (auto-login as the fixed 'admin')

@@ -4,7 +4,7 @@ import { getCookie } from 'hono/cookie'
 import { eq } from 'drizzle-orm'
 import { ErrCode } from '@momoi/shared/errors'
 import { db, passwords, users } from '../db/index.js'
-import { env, isDirectRegistrationOpen, isOidcRegistrationOpen } from '../lib/config.js'
+import { isDirectRegistrationOpen, isOidcRegistrationOpen } from '../lib/config.js'
 import {
   clearSessionCookies,
   getAuthBundle,
@@ -51,7 +51,7 @@ userRoute.get('/me', userAuthMiddleware, async (c) => {
     username: row.username,
     is_admin: isAdmin(row.username),
     quota,
-    webauthn_enabled: Boolean(env.WEBAUTHN_RP_ID && env.WEBAUTHN_ORIGIN.length > 0),
+    webauthn_enabled: true,
   })
 })
 
@@ -59,7 +59,7 @@ userRoute.get('/me', userAuthMiddleware, async (c) => {
 userRoute.get('/methods', (c) => {
   return c.json({
     password: true,
-    webauthn: Boolean(env.WEBAUTHN_RP_ID && env.WEBAUTHN_ORIGIN.length > 0),
+    webauthn: true,
   })
 })
 

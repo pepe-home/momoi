@@ -82,7 +82,8 @@ app.route('/api/upload', uploadRoute)
 // the minimal /me endpoint exists. WeChat/QQ bridge routes stay mounted —
 // binding is an IM capability, not Momoi auth, and binds to the 'admin' user.
 app.route('/api/user', STAND_ALONE ? standAloneUserRoute : userRoute)
-if (!STAND_ALONE && env.WEBAUTHN_RP_ID && env.WEBAUTHN_ORIGIN.length > 0) {
+// Passkey 默认开启：RP ID / Origin 由请求域名推导，无需环境变量。
+if (!STAND_ALONE) {
   app.route('/api/user/webauthn', webauthnRoute)
 }
 // 会话工作区文件下载。旧前缀 /api/workspace 作为永久别名保留——历史 URL 持久化在

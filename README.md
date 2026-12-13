@@ -26,7 +26,7 @@
 
 管理后台通过侧栏设置入口进入，仅 `ADMIN` 名单内用户可见。
 
-> Passkey 需要配置 `WEBAUTHN_RP_ID` / `WEBAUTHN_ORIGIN`（见 `.env.example`）。
+> Passkey 默认开启：RP ID / Origin 由访问域名自动推导，无需环境变量（部署在 HTTPS 域名后即可使用）。
 
 ## 当前状态
 

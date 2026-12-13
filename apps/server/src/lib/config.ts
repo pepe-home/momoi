@@ -31,13 +31,6 @@ export const env = {
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean),
-  // WebAuthn / FIDO2 RP config. Empty RP_ID/ORIGIN = WebAuthn disabled.
-  WEBAUTHN_RP_ID: process.env.WEBAUTHN_RP_ID || '',
-  WEBAUTHN_RP_NAME: process.env.WEBAUTHN_RP_NAME || '',
-  WEBAUTHN_ORIGIN: (process.env.WEBAUTHN_ORIGIN || '')
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean),
   OPENAI_BASE_URL: process.env.OPENAI_BASE_URL || DEFAULT_API_ENDPOINT,
   OPENAI_API_KEY: process.env.OPENAI_API_KEY || '',
   OPENAI_MODEL: process.env.OPENAI_MODEL || DEFAULT_MODEL,
