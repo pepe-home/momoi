@@ -62,25 +62,12 @@ export function useAutoSave({ save, onSaved, onError }: AutoSaveOptions): AutoSa
   const pendingRef = useRef(false)
   /** 去抖计时器：同一次失焦操作可能触发多次，合并成一次请求 */
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  /** 已成功提交过的配置快照：内容没变就不必再发请求（见 flush） */
-  const lastSavedRef = useRef<string | null>(null)
 
   const flush = useCallback(async () => {
     if (inFlightRef.current) {
       // 已有请求在飞：记下待提交，落地后再发
       pendingRef.current = true
       return
-    }
-    // 两次失焦之间并无改动（切标签、双击等）：本地值与上次成功提交的一致，
-    // 直接视为已保存，不再重复 PUT——否则每次「重试」都会原样重发，旧错误横幅永远消不掉。
-    try {
-      if (JSON.stringify(saveRef.current) === lastSavedRef.current) {
-        setDirty(false)
-        setError(null)
-        return
-      }
-    } catch {
-      /* 不可序列化的载荷：照常提交 */
     }
     inFlightRef.current = true
     pendingRef.current = false
@@ -89,7 +76,6 @@ export function useAutoSave({ save, onSaved, onError }: AutoSaveOptions): AutoSa
       await saveRef.current()
       setDirty(false)
       setError(null)
-      try { lastSavedRef.current = JSON.stringify(saveRef.current) } catch { lastSavedRef.current = null }
       onSavedRef.current?.()
     } catch (err) {
       // 失败必须让调用方看得见（就地横幅 + 重试），不能只依赖 api 层的 toast：
@@ -130,7 +116,7 @@ export function useAutoSave({ save, onSaved, onError }: AutoSaveOptions): AutoSa
 
   const markDirty = useCallback(() => setDirty(true), [])
 
-  /** 失败后重试：本地值原样再交一次（内容未变时会走上面的「一致即已保存」分支） */
+  /** 失败后重试：本地值原样再交一次 */
   const retry = useCallback(() => {
     setError(null)
     void flush()

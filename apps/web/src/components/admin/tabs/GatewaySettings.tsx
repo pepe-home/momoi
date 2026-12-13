@@ -65,24 +65,32 @@ export const GatewaySettings = forwardRef<GatewaySettingsHandle, GatewaySettings
 
   useEffect(() => { loadConfig() }, [loadConfig])
 
-  /** 改一个字段并（按类型）触发保存 */
+  /** 改一个字段并（按类型）触发保存。
+   *  ⚠ 必须同步更新 configRef：setConfig 是异步渲染，紧接着的 saveNow 若读 ref
+   *  会拿到旧值（开关/下拉会存成上一次的状态）。 */
   const patch = useCallback((next: Record<string, unknown>, mode: 'now' | 'blur') => {
-    setConfig((prev: any) => prev ? { ...prev, ...next } : prev)
+    const current = configRef.current
+    if (!current) return
+    const updated = { ...current, ...next }
+    configRef.current = updated
+    setConfig(updated)
     if (mode === 'now') autoSave.saveNow()
     else autoSave.markDirty()   // 实际提交由字段的 onBlur 触发
   }, [autoSave])
 
   const handleLoadFromEnv = useCallback(async () => {
-    // 空值守卫折进函数式更新（prev ? {...} : prev）：闭包不再引用 config，
-    // deps 可以为空——config 每次表单输入都换新引用，入 deps 会让本回调
-    // （及其 useImperativeHandle）跟着每次击键重建。
     try {
       const envGateway = await api.getEnvGateway()
-      setConfig((prev: any) => prev ? {
-        ...prev,
-        api_endpoint: envGateway.api_endpoint,
-        api_key: envGateway.api_key,
-      } : prev)
+      const current = configRef.current
+      if (current) {
+        const updated = {
+          ...current,
+          api_endpoint: envGateway.api_endpoint,
+          api_key: envGateway.api_key,
+        }
+        configRef.current = updated
+        setConfig(updated)
+      }
       // 只填了表单，仍需一次性落地；否则用户以为已生效却在下次失焦时才存
       autoSave.saveNow()
     } catch (err) {
@@ -92,7 +100,12 @@ export const GatewaySettings = forwardRef<GatewaySettingsHandle, GatewaySettings
 
   const handleSourceChange = useCallback((value: string) => {
     const next = normalizeSource(value)
-    setConfig((prev: any) => prev ? { ...prev, gateway_source: next } : prev)
+    const current = configRef.current
+    if (current) {
+      const updated = { ...current, gateway_source: next }
+      configRef.current = updated
+      setConfig(updated)
+    }
     onSourceChange?.(next)
     autoSave.saveNow()
   }, [onSourceChange, autoSave])

@@ -12,7 +12,7 @@ import { registerErrorHandlers } from '../src/lib/errorHandler.js'
 import { ApiError } from '../src/lib/apiError.js'
 import { ErrCode } from '@momoi/shared/errors'
 import { promptsRoute } from '../src/routes/prompts.js'
-import { checkIpBlocked, recordPinFailure } from '../src/lib/rateLimiter.js'
+import { checkIpBlocked, isLocalIp, recordPinFailure } from '../src/lib/rateLimiter.js'
 
 function testApp(): Hono {
   const app = new Hono()
@@ -119,6 +119,45 @@ describe('rateLimiter 结构化封禁秒数', () => {
   it('未达阈值返回 null（不封禁）', () => {
     const ip = `198.51.100.${Math.floor(Math.random() * 250) + 1}`
     recordPinFailure(ip)
+    expect(checkIpBlocked(ip)).toBeNull()
+  })
+})
+
+describe('本地/内网 IP 不限流', () => {
+  it.each([
+    '127.0.0.1',
+    '127.5.5.5',
+    'localhost',
+    '::1',
+    '::ffff:127.0.0.1',
+    '10.0.0.1',
+    '172.16.0.1',
+    '172.31.255.255',
+    '192.168.1.1',
+    '169.254.1.1',
+    'fe80::1',
+    'fc00::1',
+    'fd12:3456::1',
+    '[::1]:5173',
+    'fe80::1%eth0',
+  ])('%s → true', (ip) => {
+    expect(isLocalIp(ip)).toBe(true)
+  })
+
+  it.each([
+    '192.0.2.1',
+    '198.51.100.1',
+    '8.8.8.8',
+    '172.15.0.1',
+    '172.32.0.1',
+    '2001:db8::1',
+  ])('%s → false', (ip) => {
+    expect(isLocalIp(ip)).toBe(false)
+  })
+
+  it('本地 IP 连错也不封禁', () => {
+    const ip = '127.0.0.1'
+    for (let i = 0; i < 10; i++) recordPinFailure(ip)
     expect(checkIpBlocked(ip)).toBeNull()
   })
 })

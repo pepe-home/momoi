@@ -68,6 +68,18 @@ export function ExperienceSettings() {
     },
   })
 
+  /** 同步更新 configRef 再触发保存（setConfig 异步，saveNow 读 ref 会拿到旧值）。 */
+  const patchConfig = useCallback((next: Record<string, unknown>, mode: 'now' | 'soon' | 'blur') => {
+    const current = configRef.current
+    if (!current) return
+    const updated = { ...current, ...next }
+    configRef.current = updated
+    setConfig(updated)
+    if (mode === 'now') autoSave.saveNow()
+    else if (mode === 'soon') autoSave.saveSoon()
+    else autoSave.markDirty()
+  }, [autoSave])
+
   const loadConfig = useCallback(() => {
     setLoadError(null)
     api.getConfig().then((c) => {
@@ -89,8 +101,7 @@ export function ExperienceSettings() {
     if (!file) return
     const reader = new FileReader()
     reader.onload = () => {
-      setConfig((prev: any) => prev ? { ...prev, app_favicon: reader.result as string } : prev)
-      autoSave.saveSoon()
+      patchConfig({ app_favicon: reader.result as string }, 'soon')
     }
     reader.readAsDataURL(file)
   }
@@ -100,8 +111,7 @@ export function ExperienceSettings() {
     if (!file) return
     const reader = new FileReader()
     reader.onload = () => {
-      setConfig((prev: any) => prev ? { ...prev, app_background: reader.result as string } : prev)
-      autoSave.saveSoon()
+      patchConfig({ app_background: reader.result as string }, 'soon')
     }
     reader.readAsDataURL(file)
   }
@@ -158,7 +168,7 @@ export function ExperienceSettings() {
             <Input
               id={id}
               value={config.app_name || ''}
-              onChange={(e) => { setConfig((prev: any) => prev ? { ...prev, app_name: e.target.value } : prev); autoSave.markDirty() }}
+              onChange={(e) => { patchConfig({ app_name: e.target.value }, 'blur') }}
               onBlur={() => autoSave.saveSoon()}
               className="mt-1"
               placeholder={t('settings.appNamePlaceholder')}
@@ -178,7 +188,7 @@ export function ExperienceSettings() {
                 {t('settings.uploadFavicon')}
               </Button>
               {config.app_favicon && (
-                <Button variant="ghost" size="sm" onClick={() => { setConfig((prev: any) => prev ? { ...prev, app_favicon: '' } : prev); autoSave.saveSoon() }}>
+                <Button variant="ghost" size="sm" onClick={() => { patchConfig({ app_favicon: '' }, 'soon') }}>
                   {t('common.remove')}
                 </Button>
               )}
@@ -203,7 +213,7 @@ export function ExperienceSettings() {
                 {t('settings.uploadBackground')}
               </Button>
               {config.app_background && (
-                <Button variant="ghost" size="sm" onClick={() => { setConfig((prev: any) => prev ? { ...prev, app_background: '' } : prev); autoSave.saveSoon() }}>
+                <Button variant="ghost" size="sm" onClick={() => { patchConfig({ app_background: '' }, 'soon') }}>
                   {t('common.remove')}
                 </Button>
               )}
@@ -212,7 +222,7 @@ export function ExperienceSettings() {
         </Field>
         <Field inline label={t('settings.showGithub')}>
           {(id) => (
-            <Switch id={id} checked={config.show_github !== false} onCheckedChange={(v) => { setConfig((prev: any) => prev ? { ...prev, show_github: v } : prev); autoSave.saveNow() }} />
+            <Switch id={id} checked={config.show_github !== false} onCheckedChange={(v) => patchConfig({ show_github: v }, 'now')} />
           )}
         </Field>
       </div>
