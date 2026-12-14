@@ -5,6 +5,7 @@ import { Fingerprint } from 'lucide-react'
 import { Button } from '../ui/button'
 import { GlassActionButton } from '../liquid-glass'
 import { GlassInput } from '../liquid-glass/glass-input'
+import { AmbientBackdrop } from '../shell/AmbientBackdrop'
 import { api } from '../../lib/api'
 import { ApiError } from '../../lib/apiError'
 import { errT } from '../../i18n'
@@ -160,7 +161,7 @@ export function LoginScreen({ onLogin }: LoginScreenProps) {
   return (
     <div className="relative flex h-full items-center justify-center overflow-hidden bg-background px-4">
       {/* 极光底：登录卡是一片磨砂浮在纵深之上，玻璃控件才有东西可弯折 */}
-      <div className="app-aurora" aria-hidden="true" />
+      <AmbientBackdrop />
 
       <div className="relative z-10 w-full max-w-[400px] py-8">
         {/* 标题位：首次进入直接给出「这是什么」 */}

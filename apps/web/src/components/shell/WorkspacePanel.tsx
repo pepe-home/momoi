@@ -10,7 +10,6 @@ import type { WorkspaceEntry } from '@momoi/shared/types'
 interface WorkspacePanelProps {
   /** 当前会话的归属工作区（null = 未分组）：未分组时展示该会话自己的沙箱 */
   workspaceId: string | null
-  workspaceName: string | null
   /** 当前会话：沙箱文件按会话 id 寻址（工作区共享时即整个工作区目录） */
   activeConversationId: string | null
 }
@@ -34,7 +33,7 @@ function fileUrl(conversationId: string, path: string): string {
  * 因此无论从哪里进入看到的都是同一棵树。目录按需展开、懒加载子目录。
  * 没有任何文件时整块留白——空状态不渲染、更不渲染成加载失败。
  */
-export function WorkspacePanel({ workspaceId, workspaceName, activeConversationId }: WorkspacePanelProps) {
+export function WorkspacePanel({ workspaceId, activeConversationId }: WorkspacePanelProps) {
   const { t } = useTranslation()
   const [loading, setLoading] = useState(true)
   const [rootEntries, setRootEntries] = useState<WorkspaceEntry[]>([])
@@ -76,8 +75,6 @@ export function WorkspacePanel({ workspaceId, workspaceName, activeConversationI
       return prev
     })
   }, [activeConversationId])
-
-  const files = rootEntries.filter((e) => e.type === 'file')
 
   const renderEntries = (entries: WorkspaceEntry[], prefix: string, depth: number): ReactNode =>
     entries
@@ -129,15 +126,8 @@ export function WorkspacePanel({ workspaceId, workspaceName, activeConversationI
     <div className="flex h-full flex-col">
       {/* 标题行：开关与刷新由壳层浮动按钮承担，面板内不再重复 */}
       {/* 标题行：标题 + 文件数纵向堆叠（与左栏顶栏同构），50px 高度对齐 60px 外壳行 */}
-      <div className="flex shrink-0 flex-col justify-center border-b border-border/50 px-4" style={{ height: '60px' }}>
-        <h2 className="text-sm font-semibold leading-tight truncate">
-          {workspaceName || t('artifacts.title')}
-        </h2>
-        {!loading && rootEntries.length > 0 && (
-          <span className="text-xs leading-tight text-muted-foreground tabular-nums truncate">
-            {t('artifacts.count', { count: files.length })}
-          </span>
-        )}
+      <div className="flex h-[60px] shrink-0 items-center border-b border-border/50 px-[18px]">
+        <h2 className="truncate text-sm font-semibold tracking-[-0.01em]">{t('artifacts.title')}</h2>
       </div>
 
       <ScrollArea className="flex-1">

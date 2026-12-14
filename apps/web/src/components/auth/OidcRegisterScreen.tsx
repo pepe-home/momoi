@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { Button } from '../ui/button'
 import { GlassActionButton, GlassTabs } from '../liquid-glass'
 import { GlassInput } from '../liquid-glass/glass-input'
+import { AmbientBackdrop } from '../shell/AmbientBackdrop'
 import { api } from '../../lib/api'
 import { errT } from '../../i18n'
 
@@ -83,7 +84,7 @@ export function OidcRegisterScreen({ token, onLogin }: OidcRegisterScreenProps) 
 
   return (
     <div className="relative flex h-full items-center justify-center overflow-hidden bg-background px-4">
-      <div className="app-aurora" aria-hidden="true" />
+      <AmbientBackdrop />
 
       <div className="relative z-10 w-full max-w-[420px] py-8">
         <div className="mb-6 flex flex-col items-center gap-2 text-center">

@@ -23,6 +23,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { ConversationSearchDialog } from './components/sidebar/ConversationSearchDialog'
 import { PanelLeft, PanelRight, PanelRightClose, Check, Eye, EyeOff } from 'lucide-react'
 import { WorkspacePanel } from './components/shell/WorkspacePanel'
+import { AmbientBackdrop } from './components/shell/AmbientBackdrop'
 import { GlassButton } from './components/liquid-glass'
 import { AboutDialog } from './components/shell/AboutDialog'
 import { api, getUser, clearSession } from './lib/api'
@@ -650,10 +651,10 @@ export function App() {
   return (
     <div className="relative h-full overflow-hidden bg-background">
       {/* 极光底：clear glass 需要有可弯折的纵深，整页的空间感由这一层提供 */}
-      <div className="app-aurora" aria-hidden="true" />
+      <AmbientBackdrop />
 
       {/* 外壳：桌面留呼吸位、面板之间留缝；移动端满幅。每栏各自滚动，外壳不滚。 */}
-      <div className={`relative z-10 flex h-full ${isMobile ? '' : 'gap-2.5 p-2.5'}`}>
+      <div className={`relative z-10 flex h-full ${isMobile ? '' : 'p-2.5'}`}>
         {/* 左栏 · 会话 */}
         {/* 宽度由 JS（isMobile）驱动，不用 CSS 媒体查询 —— 钉钉 Android
             内置内核会整条丢弃响应式规则，导致侧边栏永远展开又收不起来。
@@ -661,12 +662,12 @@ export function App() {
             desktop：普通 flex 子项，宽度 288px ↔ 0 切换。 */}
         <div className={`
           shrink-0 overflow-hidden
-          transition-[width,transform] duration-300 ease-out
+          transition-[width,margin,transform] duration-300 ease-out
           ${isMobile
-            ? `absolute inset-y-0 left-0 z-50 w-72 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}`
-            : `relative ${sidebarOpen ? 'w-72' : 'w-0'}`}
+            ? `absolute inset-y-0 left-0 z-50 w-72 rounded-r-panel ${sidebarOpen ? 'translate-x-0 panel-elevation' : '-translate-x-full'}`
+            : `relative rounded-panel ${sidebarOpen ? 'mr-2.5 w-72 panel-elevation' : 'w-0'}`}
         `}>
-          <div className={`panel h-full overflow-hidden ${isMobile ? 'rounded-r-panel rounded-l-none' : 'rounded-panel'}`}>
+          <div className={`panel panel-clip h-full overflow-hidden ${isMobile ? 'rounded-r-panel rounded-l-none' : 'rounded-panel'}`}>
             <Sidebar
               conversations={chat.conversations}
               workspaces={chat.workspaces}
@@ -735,7 +736,7 @@ export function App() {
                 />
               )}
               {headerTitle && (
-                <h1 className="min-w-0 flex-1 truncate text-sm font-semibold tracking-[-0.01em]">
+                <h1 className="min-w-0 flex-1 truncate pl-1.5 text-sm font-semibold tracking-[-0.01em]">
                   {headerTitle}
                 </h1>
               )}
@@ -823,18 +824,17 @@ export function App() {
         {/* 右栏 · 当前工作区产物（移动端浮层，桌面端为 flex 子项） */}
         <div className={`
           shrink-0 overflow-hidden
-          transition-[width,transform] duration-300 ease-out
+          transition-[width,margin,transform] duration-300 ease-out
           ${isMobile
-            ? `absolute inset-y-0 right-0 z-50 w-72 ${artifactsOpen ? 'translate-x-0' : 'translate-x-full'}`
-            : `relative ${artifactsOpen ? 'w-72' : 'w-0'}`}
+            ? `absolute inset-y-0 right-0 z-50 w-72 rounded-l-panel ${artifactsOpen ? 'translate-x-0 panel-elevation' : 'translate-x-full'}`
+            : `relative rounded-panel ${artifactsOpen ? 'ml-2.5 w-72 panel-elevation' : 'w-0'}`}
         `}>
-          <div className={`panel h-full overflow-hidden ${isMobile ? 'rounded-l-panel rounded-r-none' : 'rounded-panel'}`}>
+          <div className={`panel panel-clip h-full overflow-hidden ${isMobile ? 'rounded-l-panel rounded-r-none' : 'rounded-panel'}`}>
             {/* key 让每次展开/切换会话都重新挂载：面板内无刷新按钮，靠重挂载拉新 */}
             {artifactsOpen && (
               <WorkspacePanel
                 key={`${artifactsOpen}-${conversationWorkspaceId ?? chat.activeId ?? ''}`}
                 workspaceId={conversationWorkspaceId}
-                workspaceName={conversationWorkspaceName}
                 activeConversationId={chat.activeId}
               />
             )}
