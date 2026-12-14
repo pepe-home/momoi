@@ -24,6 +24,7 @@ import { ConversationSearchDialog } from './components/sidebar/ConversationSearc
 import { PanelLeft, PanelRight, PanelRightClose, Check, Eye, EyeOff } from 'lucide-react'
 import { WorkspacePanel } from './components/shell/WorkspacePanel'
 import { AmbientBackdrop } from './components/shell/AmbientBackdrop'
+import { withViewTransition } from './lib/viewTransition'
 import { GlassButton } from './components/liquid-glass'
 import { AboutDialog } from './components/shell/AboutDialog'
 import { api, getUser, clearSession } from './lib/api'
@@ -48,6 +49,15 @@ export function App() {
   // （useChat/useGroupChat 的函数成员均逐个 useCallback，引用稳定）。
   const { selectConversation } = chat
   const { theme, setTheme } = useTheme()
+  /** 主题切换：整页交叉淡入（View Transitions），类名与状态同批落定 */
+  const changeTheme = useCallback((next: 'light' | 'dark') => {
+    withViewTransition(() => {
+      const root = document.documentElement
+      root.classList.remove('light', 'dark')
+      root.classList.add(next)
+      setTheme(next)
+    }, 'theme')
+  }, [setTheme])
 
   const [verbose, setVerbose] = useState<boolean>(() => {
     if (typeof window !== 'undefined') {
@@ -700,7 +710,7 @@ export function App() {
               language={i18n.language}
               onLanguageChange={handleLanguageChange}
               theme={theme}
-              onThemeChange={setTheme}
+              onThemeChange={changeTheme}
               onAdminSettings={isAdminUser ? admin.open : undefined}
               onMemory={memory.open}
               standAlone={standAlone === true}

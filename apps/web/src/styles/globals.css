@@ -621,3 +621,24 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ---- 主题切换：整页交叉淡入（View Transitions）---- */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 420ms;
+  animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+}
+html[data-vt='theme']::view-transition-old(root) {
+  animation-name: vt-theme-out;
+}
+html[data-vt='theme']::view-transition-new(root) {
+  animation-name: vt-theme-in;
+}
+@keyframes vt-theme-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+@keyframes vt-theme-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
