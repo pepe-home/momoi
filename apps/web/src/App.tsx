@@ -46,11 +46,36 @@ const EMPTY_WORLD_VALUES: WorldStateValues = {}
 function viewportWidth(): number {
   if (typeof window === 'undefined') return 1024
   const widths = [
+    // 视觉视口是「缩放后真正看到」的 CSS 宽度，钉钉这类会放大布局视口的 WebView
+    // 只有它能给出窄屏的真相。
+    window.visualViewport?.width ?? 0,
     window.innerWidth,
     document.documentElement?.clientWidth ?? 0,
     window.screen?.width ?? 0,
   ].filter((n) => Number.isFinite(n) && n > 0)
   return widths.length > 0 ? Math.min(...widths) : 1024
+}
+
+/**
+ * 是否走移动端布局（覆盖层侧栏 + 全宽主区）。
+ *
+ * 只看宽度不够：钉钉等 Android 内置浏览器把 innerWidth 报成 ~980，screen.width
+ * 是 1080 物理像素，min() 依然判成桌面——侧栏按桌面常驻展开、挤住主区。
+ * 这里再叠加两个与缩放无关的信号：触屏指针与用户代理。
+ */
+function isMobileLayout(): boolean {
+  if (typeof window === 'undefined') return false
+  // 手机 UA 是唯一不受「布局视口被放大 / 媒体查询被改写」影响的信号：
+  // 钉钉（Chrome 105 内核）会把 innerWidth 报成 ~980，纯宽度判定全部失效。
+  if (/Android|iPhone|iPod|iPad|Mobile/i.test(navigator.userAgent || '')) return true
+  const width = viewportWidth()
+  if (width < 768) return true
+  try {
+    if (window.matchMedia('(pointer: coarse)').matches && width < 1100) return true
+  } catch {
+    /* 老内核不支持媒体查询也不影响：UA 已经兜底 */
+  }
+  return false
 }
 
 export function App() {
@@ -110,13 +135,13 @@ export function App() {
       history.replaceState(null, '', url.toString())
     }
   }, [])
-  const [sidebarOpen, setSidebarOpen] = useState(() => viewportWidth() >= 768)
+  const [sidebarOpen, setSidebarOpen] = useState(() => !isMobileLayout())
   const [agents, setAgents] = useState<Array<{ id: string; name: string; avatar: string; standing_art?: string; voice_enabled?: boolean }>>([])
   const [agentsLoading, setAgentsLoading] = useState(true)
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null)
   // 移动端判定走 JS（不依赖 CSS 媒体查询）——钉钉 Android 内置内核会丢弃
   // 响应式规则，导致侧边栏在那里永远展开、无法收起。
-  const [isMobile, setIsMobile] = useState(() => viewportWidth() < 768)
+  const [isMobile, setIsMobile] = useState(() => isMobileLayout())
   /** 右栏（当前工作区产物）：桌面收起为 0 宽，移动端浮层滑入 */
   const [artifactsOpen, setArtifactsOpen] = useState(false)
 
@@ -420,18 +445,21 @@ export function App() {
 
   // 监听视口宽度：切到移动端尺寸时自动收起侧边栏
   useEffect(() => {
-    let wasMobile = viewportWidth() < 768
+    let wasMobile = isMobileLayout()
     const handleResize = () => {
-      const mobile = viewportWidth() < 768
+      const mobile = isMobileLayout()
       setIsMobile(mobile)
       if (mobile && !wasMobile) { setSidebarOpen(false); setArtifactsOpen(false) }
       wasMobile = mobile
     }
     window.addEventListener('resize', handleResize)
     window.addEventListener('orientationchange', handleResize)
+    // 移动端缩放（或视口元信息晚到）只改视觉视口，不会触发 window.resize
+    window.visualViewport?.addEventListener('resize', handleResize)
     return () => {
       window.removeEventListener('resize', handleResize)
       window.removeEventListener('orientationchange', handleResize)
+      window.visualViewport?.removeEventListener('resize', handleResize)
     }
   }, [])
 
@@ -667,9 +695,9 @@ export function App() {
             desktop：普通 flex 子项，宽度 288px ↔ 0 切换。 */}
         <div className={`
           shrink-0 overflow-hidden
-          transition-[width,margin,transform,translate] duration-300 ease-out
+          transition-[width,margin,transform,translate,opacity] duration-300 ease-out
           ${isMobile
-            ? `absolute inset-y-0 left-0 z-50 w-72 rounded-r-panel ${sidebarOpen ? 'translate-x-0 panel-elevation' : '-translate-x-full'}`
+            ? `absolute inset-y-0 left-0 z-50 w-72 rounded-r-panel ${sidebarOpen ? '[transform:translateX(0)] opacity-100 panel-elevation' : 'pointer-events-none opacity-0 [transform:translateX(-100%)]'}`
             : `relative rounded-panel ${sidebarOpen ? 'mr-2.5 w-72 panel-elevation' : 'w-0'}`}
         `}>
           <div className={`panel panel-clip h-full overflow-hidden ${isMobile ? 'rounded-r-panel rounded-l-none' : 'rounded-panel'}`}>
@@ -839,9 +867,9 @@ export function App() {
         {/* 右栏 · 当前工作区产物（移动端浮层，桌面端为 flex 子项） */}
         <div className={`
           shrink-0 overflow-hidden
-          transition-[width,margin,transform,translate] duration-300 ease-out
+          transition-[width,margin,transform,translate,opacity] duration-300 ease-out
           ${isMobile
-            ? `absolute inset-y-0 right-0 z-50 w-72 rounded-l-panel ${artifactsOpen ? 'translate-x-0 panel-elevation' : 'translate-x-full'}`
+            ? `absolute inset-y-0 right-0 z-50 w-72 rounded-l-panel ${artifactsOpen ? '[transform:translateX(0)] opacity-100 panel-elevation' : 'pointer-events-none opacity-0 [transform:translateX(100%)]'}`
             : `relative rounded-panel ${artifactsOpen ? 'ml-2.5 w-72 panel-elevation' : 'w-0'}`}
         `}>
           <div className={`panel panel-clip h-full overflow-hidden ${isMobile ? 'rounded-l-panel rounded-r-none' : 'rounded-panel'}`}>
