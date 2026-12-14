@@ -174,7 +174,6 @@ App
 │           ├── UserManager（standAlone 下隐藏）
 │           └── ReviewPanel
 ├── AboutDialog
-├── IntroductionDialog（首次使用引导）
 ├── NewWorkflowDialog（群聊 / 世界模拟配置草稿）
 ├── LawsEditor / WorldStatesFields（世界编辑）
 ├── ConversationSearchDialog
@@ -185,7 +184,7 @@ App
 
 ## 关系说明
 
-- 左栏始终是会话列表；文档、记忆、设置、关于、引导与绑定都改为对话框，不再占据主内容区。
+- 左栏始终是会话列表；文档、记忆、设置、关于与绑定都改为对话框，不再占据主内容区。
 - 右栏产物面板直接读会话沙盒（同工作区会话共享 `ws-<id>/`），与聊天内容解耦。
 - 管理面板经 `useAdminPanel` 一次性懒加载 `admin/panel` chunk；各标签页共用 `FormField` 与 `useAutoSave`。
 - 前端所有状态与数据请求经 `hooks/` + `lib/api.ts`；共享类型来自 `@momoi/shared/types`。

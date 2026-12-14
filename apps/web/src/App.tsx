@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback, useMemo, lazy, Suspense } from 'react'
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useGroupChat } from './hooks/useGroupChat'
 import { useTheme } from './hooks/useTheme'
@@ -36,9 +36,22 @@ import type { WorldStateDef, WorldStateValues } from '@momoi/shared/types'
 const EMPTY_WORLD_STATES: WorldStateDef[] = []
 const EMPTY_WORLD_VALUES: WorldStateValues = {}
 
-// First-use introduction — lazy chunk; users who dismissed it once never load it.
-const IntroductionDialog = lazy(() =>
-  import('./components/intro/IntroductionDialog').then(m => ({ default: m.IntroductionDialog })))
+/**
+ * 视口宽度：innerWidth / clientWidth / screen.width 三者取最小。
+ *
+ * 部分 Android 内置浏览器（含「桌面版网站」模式）把 innerWidth 报成 ~980，
+ * 只看它会把窄屏误判成桌面：侧栏按桌面布局常驻展开，挤掉主区且收不回来。
+ * 屏幕物理宽度不会骗人，取最小值即可给出正确的窄 / 宽判断。
+ */
+function viewportWidth(): number {
+  if (typeof window === 'undefined') return 1024
+  const widths = [
+    window.innerWidth,
+    document.documentElement?.clientWidth ?? 0,
+    window.screen?.width ?? 0,
+  ].filter((n) => Number.isFinite(n) && n > 0)
+  return widths.length > 0 ? Math.min(...widths) : 1024
+}
 
 export function App() {
   const { t, i18n } = useTranslation()
@@ -97,13 +110,13 @@ export function App() {
       history.replaceState(null, '', url.toString())
     }
   }, [])
-  const [sidebarOpen, setSidebarOpen] = useState(() => typeof window !== 'undefined' && window.innerWidth >= 768)
+  const [sidebarOpen, setSidebarOpen] = useState(() => viewportWidth() >= 768)
   const [agents, setAgents] = useState<Array<{ id: string; name: string; avatar: string; standing_art?: string; voice_enabled?: boolean }>>([])
   const [agentsLoading, setAgentsLoading] = useState(true)
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null)
   // 移动端判定走 JS（不依赖 CSS 媒体查询）——钉钉 Android 内置内核会丢弃
   // 响应式规则，导致侧边栏在那里永远展开、无法收起。
-  const [isMobile, setIsMobile] = useState(() => typeof window !== 'undefined' && window.innerWidth < 768)
+  const [isMobile, setIsMobile] = useState(() => viewportWidth() < 768)
   /** 右栏（当前工作区产物）：桌面收起为 0 宽，移动端浮层滑入 */
   const [artifactsOpen, setArtifactsOpen] = useState(false)
 
@@ -407,9 +420,9 @@ export function App() {
 
   // 监听视口宽度：切到移动端尺寸时自动收起侧边栏
   useEffect(() => {
-    let wasMobile = window.innerWidth < 768
+    let wasMobile = viewportWidth() < 768
     const handleResize = () => {
-      const mobile = window.innerWidth < 768
+      const mobile = viewportWidth() < 768
       setIsMobile(mobile)
       if (mobile && !wasMobile) { setSidebarOpen(false); setArtifactsOpen(false) }
       wasMobile = mobile
@@ -486,15 +499,6 @@ export function App() {
   const [imBindOpen, setImBindOpen] = useState(false)
   const [imBindConvId, setImBindConvId] = useState<string | null>(null)
   const [imBindAgentId, setImBindAgentId] = useState<string>('')
-  const [introOpen, setIntroOpen] = useState(false)
-  // Auto-show the first-use introduction once per browser (all login entries
-  // — PIN verify / PIN setup / OIDC / stand-alone — funnel through
-  // setCurrentUser; a page refresh restores currentUser in the useState
-  // initializer, so this single effect covers every path).
-  useEffect(() => {
-    if (!currentUser) return
-    if (localStorage.getItem('momoi_intro_seen') !== 'true') setIntroOpen(true)
-  }, [currentUser])
 
   // ⚠ Rules of Hooks：以下回调/记忆化 Hook 必须位于本组件所有「条件早退」
   // （oidcRegisterInfo / !currentUser）之前。它们曾被放在早退之后，导致登录/
@@ -595,15 +599,6 @@ export function App() {
   const handleManageSecurityKeys = useCallback(() => setSecurityKeysOpen(true), [])
   const handleChangeUsername = useCallback(() => setChangeUsernameOpen(true), [])
   const handleLinkAccount = useCallback(() => setLinkedAccountsOpen(true), [])
-  // Closing the introduction by ANY means (X / Esc / overlay / "Get started")
-  // marks it as seen — it can always be reopened from the sidebar app name.
-  /** 重新打开首次使用引导（原入口是侧栏顶部 app 名，现为「关于」标题） */
-  const handleShowIntro = useCallback(() => setIntroOpen(true), [])
-  const handleIntroOpenChange = useCallback((open: boolean) => {
-    setIntroOpen(open)
-    if (!open) localStorage.setItem('momoi_intro_seen', 'true')
-  }, [])
-
   const activeAgentId = useMemo(
     () => chat.conversations.find((c) => c.id === chat.activeId)?.agent_id || null,
     [chat.conversations, chat.activeId]
@@ -672,7 +667,7 @@ export function App() {
             desktop：普通 flex 子项，宽度 288px ↔ 0 切换。 */}
         <div className={`
           shrink-0 overflow-hidden
-          transition-[width,margin,transform] duration-300 ease-out
+          transition-[width,margin,transform,translate] duration-300 ease-out
           ${isMobile
             ? `absolute inset-y-0 left-0 z-50 w-72 rounded-r-panel ${sidebarOpen ? 'translate-x-0 panel-elevation' : '-translate-x-full'}`
             : `relative rounded-panel ${sidebarOpen ? 'mr-2.5 w-72 panel-elevation' : 'w-0'}`}
@@ -844,7 +839,7 @@ export function App() {
         {/* 右栏 · 当前工作区产物（移动端浮层，桌面端为 flex 子项） */}
         <div className={`
           shrink-0 overflow-hidden
-          transition-[width,margin,transform] duration-300 ease-out
+          transition-[width,margin,transform,translate] duration-300 ease-out
           ${isMobile
             ? `absolute inset-y-0 right-0 z-50 w-72 rounded-l-panel ${artifactsOpen ? 'translate-x-0 panel-elevation' : 'translate-x-full'}`
             : `relative rounded-panel ${artifactsOpen ? 'ml-2.5 w-72 panel-elevation' : 'w-0'}`}
@@ -873,7 +868,6 @@ export function App() {
         onOpenChange={setAboutOpen}
         appName={appName}
         showGithub={showGithub}
-        onShowIntro={handleShowIntro}
       />
 
       {/* Change Password Dialog */}
@@ -926,16 +920,6 @@ export function App() {
         convId={imBindConvId || ''}
         agentId={imBindAgentId}
       />
-
-      {/* First-use introduction — lazy chunk; null fallback avoids a spinner
-          flashing inside the dialog overlay (the chunk is tiny, no heavy deps) */}
-      <Suspense fallback={null}>
-        <IntroductionDialog
-          open={introOpen}
-          onOpenChange={handleIntroOpenChange}
-          appName={appName}
-        />
-      </Suspense>
 
       {/* 新工作流：模式选择（群组会话 / 世界模拟）+ Agent 选择 + 世界法则 */}
       <NewWorkflowDialog
