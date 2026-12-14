@@ -45,7 +45,7 @@ const DialogContent = React.forwardRef<
       onInteractOutside={(e) => e.preventDefault()}
       onEscapeKeyDown={(e) => e.preventDefault()}
       className={cn(
-        'panel fixed left-1/2 top-1/2 z-50 grid max-h-[88dvh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 gap-5 overflow-y-auto rounded-[26px] p-6 animate-[dialog-in_220ms_cubic-bezier(.2,.8,.2,1)] sm:w-full',
+        'dialog-panel fixed left-1/2 top-1/2 z-50 grid max-h-[88dvh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 gap-5 overflow-y-auto rounded-[26px] p-6 animate-[dialog-in_220ms_cubic-bezier(.2,.8,.2,1)] sm:w-full',
         className,
       )}
       {...props}
