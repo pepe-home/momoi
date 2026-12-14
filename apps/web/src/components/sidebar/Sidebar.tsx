@@ -3,8 +3,8 @@ import { createPortal } from 'react-dom'
 import { ScrollArea } from '../ui/scroll-area'
 import { Button } from '../ui/button'
 import { MarqueeText } from '../ui/MarqueeText'
-import { GlassButtonGroup, GlassButtonGroupItem } from '../liquid-glass'
-import { Plus, MessageSquare, MessagesSquare, MoreVertical, Download, Trash2, Pencil, Settings, Users, LogOut, Key, KeyRound, Link, PencilLine, Languages, SunMoon, Wrench, Smartphone, GitMerge, Brain, Map, Scale, FolderPlus, ChevronDown, ChevronRight, Archive, Search, PanelLeftClose } from 'lucide-react'
+import { GlassButton } from '../liquid-glass'
+import { Plus, MessageSquare, MessagesSquare, MoreVertical, Download, Trash2, Pencil, Settings, Users, LogOut, Key, KeyRound, Link, PencilLine, Languages, SunMoon, Wrench, Smartphone, GitMerge, Brain, Map, Scale, FolderPlus, ChevronDown, ChevronRight, Archive, Search } from 'lucide-react'
 import { Coins, Info } from 'lucide-react'
 import { avatarColor, nameInitial } from '../../lib/avatar'
 import { useTranslation } from 'react-i18next'
@@ -40,8 +40,6 @@ interface SidebarProps {
   currentUser: string
   /** 侧栏顶部的应用名（标题行） */
   appName?: string
-  /** 收起本栏：控件属于它控制的面板，不浮在面板之上 */
-  onToggleSidebar?: () => void
   /** 打开会话搜索 */
   onOpenSearch?: () => void
   onChangePassword?: () => void
@@ -73,7 +71,7 @@ const MENU_ITEM_DANGER = 'flex w-full items-center gap-2.5 rounded-xl px-2.5 py-
 const ROW_ACTIVE = 'bg-(--inset-hover) text-foreground shadow-[0_1px_2px_rgba(20,34,64,0.06)] ring-1 ring-black/[0.04] dark:ring-white/10'
 const ROW_IDLE = 'text-foreground/85 hover:bg-foreground/[0.05]'
 
-export const Sidebar = React.memo(function Sidebar({ conversations, workspaces, activeId, onSelect, onNew, onRename, onArchive, onExport, onNewWorkspace, onRenameWorkspace, onDeleteWorkspace, onMerge, onManageGroupAgents, onManageWorldMembers, onEditWorldLaws, onContinueOnIm, currentUser, appName, onToggleSidebar, onOpenSearch, onAbout, onChangePassword, onChangeUsername, onManageSecurityKeys, onLinkAccount, onLogout, language, onLanguageChange, theme, onThemeChange, onAdminSettings, onMemory, standAlone, unreadCounts }: SidebarProps) {
+export const Sidebar = React.memo(function Sidebar({ conversations, workspaces, activeId, onSelect, onNew, onRename, onArchive, onExport, onNewWorkspace, onRenameWorkspace, onDeleteWorkspace, onMerge, onManageGroupAgents, onManageWorldMembers, onEditWorldLaws, onContinueOnIm, currentUser, appName, onOpenSearch, onAbout, onChangePassword, onChangeUsername, onManageSecurityKeys, onLinkAccount, onLogout, language, onLanguageChange, theme, onThemeChange, onAdminSettings, onMemory, standAlone, unreadCounts }: SidebarProps) {
   const LANGUAGE_OPTIONS = ['zh-CN', 'en', 'ja'] as const
   const { t, i18n } = useTranslation()
   const [menu, setMenu] = useState<MenuState | null>(null)
@@ -329,25 +327,22 @@ export const Sidebar = React.memo(function Sidebar({ conversations, workspaces, 
 
   return (
     <div className="flex h-full w-full flex-col">
-      {/* 顶栏：品牌居左，本栏的两个动作（搜索 / 收起）居右——它们控制的就是这一栏 */}
+      {/* 顶栏：品牌居左，搜索居右。边栏开关常驻中心区顶栏，这里不再放收起钮 */}
       <div className="flex h-[60px] shrink-0 items-center gap-2 px-3">
         <div className="flex min-w-0 flex-1 items-center">
           <span className="min-w-0 truncate pl-1.5 text-sm font-semibold tracking-[-0.01em]">
             {appName}
           </span>
         </div>
-        <GlassButtonGroup aria-label={appName || 'Momoi'} className="bg-white/75 dark:bg-white/10">
-          {onOpenSearch && (
-            <GlassButtonGroupItem aria-label={t('sidebar.searchConversations')} onClick={onOpenSearch}>
-              <Search className="h-4 w-4" />
-            </GlassButtonGroupItem>
-          )}
-          {onToggleSidebar && (
-            <GlassButtonGroupItem aria-label={t('sidebar.toggle')} onClick={onToggleSidebar}>
-              <PanelLeftClose className="h-4 w-4" />
-            </GlassButtonGroupItem>
-          )}
-        </GlassButtonGroup>
+        {onOpenSearch && (
+          <GlassButton
+            size="md"
+            aria-label={t('sidebar.searchConversations')}
+            className="w-10 !px-0"
+            icon={<Search className="h-4 w-4" />}
+            onClick={onOpenSearch}
+          />
+        )}
       </div>
 
       {/* 列表标题：本节内的「新建」动作统一放在列表首项，标题行不再放按钮 */}

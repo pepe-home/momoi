@@ -21,11 +21,11 @@ import { Input } from './components/ui/input'
 import { useToast } from './components/ui/toast'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from './components/ui/dialog'
 import { ConversationSearchDialog } from './components/sidebar/ConversationSearchDialog'
-import { PanelLeft, PanelRight, PanelRightClose, Check, Eye, EyeOff } from 'lucide-react'
+import { PanelLeft, PanelLeftClose, PanelRight, PanelRightClose, Check, Eye, EyeOff } from 'lucide-react'
 import { WorkspacePanel } from './components/shell/WorkspacePanel'
 import { AmbientBackdrop } from './components/shell/AmbientBackdrop'
 import { withViewTransition } from './lib/viewTransition'
-import { GlassButton } from './components/liquid-glass'
+import { GlassButton, GlassButtonGroup, GlassButtonGroupItem } from './components/liquid-glass'
 import { AboutDialog } from './components/shell/AboutDialog'
 import { api, getUser, clearSession } from './lib/api'
 import { ensureLocale, errT } from './i18n'
@@ -697,7 +697,6 @@ export function App() {
               onContinueOnIm={allowImConversations ? handleContinueOnIm : undefined}
               currentUser={currentUser}
               appName={appName}
-              onToggleSidebar={() => setSidebarOpen(false)}
               onOpenSearch={handleOpenSearch}
               onAbout={() => setAboutOpen(true)}
               // Stand-alone mode: the fixed 'admin' identity cannot be renamed,
@@ -730,54 +729,65 @@ export function App() {
         {/* 主区 · 聊天常驻；文档 / 记忆 / 设置均以对话框浮于其上 */}
         <div className="relative flex min-w-0 flex-1 flex-col">
           <div className={`panel relative flex min-h-0 flex-1 flex-col overflow-hidden ${isMobile ? 'rounded-none' : 'rounded-panel'}`}>
-            {/* 顶栏：左端「你在哪」，右端全局能力。中间不放空占位。
-                边栏收起时，重开按钮就落在这里——它属于主区，不浮在面板之上。 */}
+            {/* 顶栏：左端是「你在哪」与边栏开关，右端是全局能力。
+                边栏开关常驻这里（不随边栏开合在两栏之间跳动）。 */}
             <header className="relative z-30 flex h-[60px] shrink-0 items-center gap-2.5 px-3">
-              {!sidebarOpen && (
-                <GlassButton
-                  size="md"
-                  aria-label={t('sidebar.toggle')}
-                  className="w-10 !px-0"
-                  icon={<PanelLeft className="h-4 w-4" />}
-                  onClick={() => {
-                    setSidebarOpen(true)
-                    if (isMobile) setArtifactsOpen(false)
-                  }}
-                />
-              )}
+              <GlassButton
+                size="md"
+                aria-label={t('sidebar.toggle')}
+                className="w-10 !px-0"
+                icon={sidebarOpen ? <PanelLeftClose className="h-4 w-4" /> : <PanelLeft className="h-4 w-4" />}
+                onClick={() => {
+                  const next = !sidebarOpen
+                  setSidebarOpen(next)
+                  if (next && isMobile) setArtifactsOpen(false)
+                }}
+              />
               {headerTitle && (
                 <h1 className="min-w-0 flex-1 truncate pl-1.5 text-sm font-semibold tracking-[-0.01em]">
                   {headerTitle}
                 </h1>
               )}
-              {/* 与左端同一形状：独立玻璃圆钮。单个动作塞进按钮组会让组体比钮更宽 */}
+              {/* 右端：只有一个动作时是一枚玻璃圆钮；出现两个就自动收成一组玻璃 */}
               <div className="ml-auto flex shrink-0 items-center gap-2">
-                {(chat.messages.length > 0 || chat.viewLoading) && (
+                {(chat.messages.length > 0 || chat.viewLoading) ? (
+                  <GlassButtonGroup aria-label={appName} className="bg-white/75 dark:bg-white/10">
+                    <GlassButtonGroupItem
+                      aria-label={verbose ? t('chat.hideThinking') : t('chat.showThinking')}
+                      onClick={() => {
+                        const newVerbose = !verbose
+                        setVerbose(newVerbose)
+                        if (typeof window !== 'undefined') {
+                          localStorage.setItem('momoi_verbose', String(newVerbose))
+                        }
+                      }}
+                    >
+                      {verbose ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
+                    </GlassButtonGroupItem>
+                    <GlassButtonGroupItem
+                      aria-label={artifactsOpen ? t('artifacts.hide') : t('artifacts.show')}
+                      onClick={() => {
+                        const next = !artifactsOpen
+                        setArtifactsOpen(next)
+                        if (next && isMobile) setSidebarOpen(false)
+                      }}
+                    >
+                      {artifactsOpen ? <PanelRightClose className="h-4 w-4" /> : <PanelRight className="h-4 w-4" />}
+                    </GlassButtonGroupItem>
+                  </GlassButtonGroup>
+                ) : (
                   <GlassButton
                     size="md"
                     className="w-10 !px-0"
-                    aria-label={verbose ? t('chat.hideThinking') : t('chat.showThinking')}
-                    icon={verbose ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
+                    aria-label={artifactsOpen ? t('artifacts.hide') : t('artifacts.show')}
+                    icon={artifactsOpen ? <PanelRightClose className="h-4 w-4" /> : <PanelRight className="h-4 w-4" />}
                     onClick={() => {
-                      const newVerbose = !verbose
-                      setVerbose(newVerbose)
-                      if (typeof window !== 'undefined') {
-                        localStorage.setItem('momoi_verbose', String(newVerbose))
-                      }
+                      const next = !artifactsOpen
+                      setArtifactsOpen(next)
+                      if (next && isMobile) setSidebarOpen(false)
                     }}
                   />
                 )}
-                <GlassButton
-                  size="md"
-                  className="w-10 !px-0"
-                  aria-label={artifactsOpen ? t('artifacts.hide') : t('artifacts.show')}
-                  icon={artifactsOpen ? <PanelRightClose className="h-4 w-4" /> : <PanelRight className="h-4 w-4" />}
-                  onClick={() => {
-                    const next = !artifactsOpen
-                    setArtifactsOpen(next)
-                    if (next && isMobile) setSidebarOpen(false)
-                  }}
-                />
               </div>
             </header>
 
