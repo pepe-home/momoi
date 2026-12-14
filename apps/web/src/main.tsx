@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client'
 import { App } from './App'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { ToastProvider } from './components/ui/toast'
+import { ScrollIndicator } from './components/shell/ScrollIndicator'
 import './i18n'
 import './styles/globals.css'
 
@@ -11,6 +12,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
     <ErrorBoundary>
       <ToastProvider>
         <App />
+        <ScrollIndicator />
       </ToastProvider>
     </ErrorBoundary>
   </React.StrictMode>,

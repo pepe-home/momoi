@@ -3,11 +3,11 @@ import { useTranslation } from 'react-i18next'
 import { errT } from '../../i18n'
 import { handleAuthOn401 } from '../../lib/api'
 import { toApiError } from '../../lib/apiError'
-import { ArrowUp, Check, Folder, GitMerge, Infinity, Loader2, Paperclip, Plus, Square, X, Upload } from 'lucide-react'
+import { ArrowUp, Check, Folder, GitMerge, Infinity, Paperclip, Plus, Square, X, Upload } from 'lucide-react'
 import { createPortal } from 'react-dom'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogDescription } from '../ui/dialog'
 import { Button } from '../ui/button'
-import { GlassButton } from '../liquid-glass'
+import { GlassButton, GlassLayer } from '../liquid-glass'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -379,227 +379,235 @@ export const InputBar = memo(function InputBar({ onSend, disabled, infiniteMode,
   }
 
   const placeholder = noAgents ? t('settings.agentRequired') : isWorld ? t('chat.worldChangePlaceholder') : t('chat.inputPlaceholder')
+  /** 发送键与停止键共用框内右下角的同一个位置：有内容才出现发送，生成中则换成停止 */
+  const showStop = disabled && !!onCancel
+  const showSend = !showStop && hasContent && !cannotSend
 
   return (
-    <div ref={containerRef} className={`mx-auto w-full max-w-3xl px-4 pt-2 ${!collapsed && conversationId != null && stats ? 'pb-1' : 'pb-4'}`}>
-      {/* 生成中（模型思考/回复）：给输入框套一层 Siri 式彩色光环——外层辉光 + 内层描边。
-          两层常驻 DOM、只靠 opacity 过渡淡入淡出（条件渲染是卸载，做不出退场过渡；
-          不叠加 scale，否则 box-shadow 的几何会被一起缩放，辉光看着在放大缩小）；
-          动画由 .ai-active 门控（见 globals.css）。盒子的 overflow-hidden 会把子元素的外
-          发光裁掉，所以光环必须住在盒子外层；盒子自身一行未改，避免重排。 */}
-      <div className={`relative ${disabled ? 'ai-active' : ''}`}>
-      <div className={`inset-surface overflow-hidden rounded-[24px] shadow-[0_18px_44px_-30px_rgba(20,34,64,0.85)] backdrop-blur-xl`}>
-      {/* Collapsed row: single truncated line（稳态展开时 invisible，动画期间保持可见参与交叉过渡） */}
-      <div
-        ref={collapsedRowRef}
-        className={`overflow-hidden transition-[height] duration-300 ease-out ${animPhase === 'none' && !collapsed ? 'invisible' : ''}`}
-        style={{ height: typeof collapsedRowH === 'number' ? `${collapsedRowH}px` : collapsedRowH }}
-        aria-hidden={!collapsed}
-      >
-        <button
-          onClick={onExpand}
-          className="w-full cursor-text truncate bg-transparent px-4 py-3 text-left text-sm leading-relaxed text-muted-foreground focus:outline-none"
-          tabIndex={collapsed ? 0 : -1}
-          title={text || placeholder}
-        >
-          {text || <span className="text-muted-foreground/60">{placeholder}</span>}
-        </button>
-      </div>
+    <div ref={containerRef} className={`mx-auto w-full max-w-3xl px-3 pt-2 ${!collapsed && conversationId != null && stats ? 'pb-1' : 'pb-4'}`}>
+      {/* 生成中（模型思考/回复）：给输入条套一层 Siri 式彩色光环——外层辉光 + 内层描边。
+          两层常驻 DOM、只靠 opacity 过渡淡入淡出（条件渲染是卸载，做不出退场过渡）。 */}
+      <div className={`relative flex items-end gap-2 ${disabled ? 'ai-active' : ''}`}>
+        {/* 「+」：附件 / 分组 / 无限演算 / 新工作流。玻璃圆钮，菜单沿用 Radix（包一层 span 提供锚点） */}
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <span className="inline-flex shrink-0" tabIndex={-1}>
+              <GlassButton
+                size="md"
+                className="h-10 w-10 !px-0"
+                aria-label={t('chat.moreActions')}
+                disabled={isInputDisabled}
+                icon={<Plus className="h-4 w-4" />}
+              />
+            </span>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" side="top" className="w-60 text-sm">
+            {supportAttachments !== false && (
+              <DropdownMenuItem
+                className="gap-2 py-2"
+                disabled={isInputDisabled || uploading}
+                onSelect={() => fileInputRef.current?.click()}
+              >
+                {uploading ? <Upload className="h-4 w-4 animate-pulse" /> : <Paperclip className="h-4 w-4" />}
+                <span className="flex-1">{t('chat.addAttachment')}</span>
+              </DropdownMenuItem>
+            )}
 
-      {/* Expanded content row（稳态收缩时 invisible；展开过渡结束回 auto） */}
-      <div
-        ref={expandedRowRef}
-        className={`overflow-hidden transition-[height] duration-300 ease-out ${animPhase === 'none' && collapsed ? 'invisible' : ''}`}
-        style={{ height: typeof expandedRowH === 'number' ? `${expandedRowH}px` : expandedRowH }}
-        aria-hidden={collapsed}
-        onTransitionEnd={handleRowTransitionEnd}
-      >
-        <div className="px-3.5 py-3">
-            {/* Attachment chips */}
-            {attachments.length > 0 && (
-              <div className="mb-2.5 flex flex-wrap gap-2">
-                {attachments.map((att, idx) => (
-                  <div key={idx} className="chrome inline-flex max-w-[220px] items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px]">
-                    <Paperclip className="h-3 w-3 flex-shrink-0 text-muted-foreground" />
-                    <span className="truncate">{att.name}</span>
-                    <button
-                      onClick={() => removeAttachment(idx)}
-                      aria-label={`${t('common.close')}: ${att.name}`}
-                      className="-mr-0.5 flex-shrink-0 rounded-full p-0.5 text-muted-foreground transition-colors hover:text-destructive"
-                    >
+            {/* 分组（工作区）：草稿态可选；已有会话锁定不可移动，整组隐藏 */}
+            {!collapsed && conversationId == null && (workspaces?.length ?? 0) > 0 && (
+              <>
+                {supportAttachments !== false && <DropdownMenuSeparator />}
+                <div className="px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">{t('chat.workspacePicker')}</div>
+                <DropdownMenuItem className="gap-2 py-2" onSelect={() => onNewChatWorkspaceChange?.(null)}>
+                  <Folder className="h-4 w-4" />
+                  <span className="flex-1 truncate">{t('sidebar.ungrouped')}</span>
+                  {newChatWorkspaceId == null && <Check className="h-3.5 w-3.5 text-primary" />}
+                </DropdownMenuItem>
+                {workspaces!.map((ws) => (
+                  <DropdownMenuItem key={ws.id} className="gap-2 py-2" onSelect={() => onNewChatWorkspaceChange?.(ws.id)}>
+                    <Folder className="h-4 w-4" />
+                    <span className="flex-1 truncate">{ws.name}</span>
+                    {newChatWorkspaceId === ws.id && <Check className="h-3.5 w-3.5 text-primary" />}
+                  </DropdownMenuItem>
+                ))}
+              </>
+            )}
+
+            {supportInfiniteMode !== false && (
+              <>
+                {(supportAttachments !== false || (!collapsed && conversationId == null && (workspaces?.length ?? 0) > 0)) && (
+                  <DropdownMenuSeparator />
+                )}
+                <DropdownMenuItem
+                  className="gap-2 py-2"
+                  role="menuitemcheckbox"
+                  aria-checked={infiniteMode}
+                  onSelect={(e) => {
+                    e.preventDefault()
+                    onInfiniteModeChange(!infiniteMode)
+                  }}
+                >
+                  <Infinity className="h-4 w-4" />
+                  <span className="flex-1">{t('chat.infiniteMode')}</span>
+                  {infiniteMode && <Check className="h-3.5 w-3.5 text-primary" />}
+                </DropdownMenuItem>
+              </>
+            )}
+
+            {onNewWorkflow && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem className="gap-2 py-2" onSelect={onNewWorkflow}>
+                  <GitMerge className="h-4 w-4" />
+                  <span className="flex-1">{t('workflow.menuLabel')}</span>
+                  {workflowConfigured && <Check className="h-3.5 w-3.5 text-primary" />}
+                </DropdownMenuItem>
+              </>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <input ref={fileInputRef} type="file" multiple className="hidden" onChange={handleFileSelect} />
+
+        {/* 输入条：整块玻璃（iMessage 式），高度随内容长高，发送键常驻框内右下角 */}
+        <div className="relative min-w-0 flex-1 rounded-[22px]">
+          <div
+            data-glass-host=""
+            className="relative rounded-[22px] border border-black/10 bg-white/70 text-neutral-900 backdrop-blur-md dark:border-white/15 dark:bg-neutral-900/70 dark:text-white"
+          >
+            {/* 玻璃层必须是宿主元素的第一个子节点；输入条是表面，不随指针膨胀 */}
+            <GlassLayer material="clear" tint={0.74} swell={false} droplet="none" />
+
+            {/* Collapsed row: single truncated line（稳态展开时 invisible，动画期间保持可见参与交叉过渡） */}
+            <div
+              ref={collapsedRowRef}
+              className={`overflow-hidden transition-[height] duration-300 ease-out ${animPhase === 'none' && !collapsed ? 'invisible' : ''}`}
+              style={{ height: typeof collapsedRowH === 'number' ? `${collapsedRowH}px` : collapsedRowH }}
+              aria-hidden={!collapsed}
+            >
+              <button
+                onClick={onExpand}
+                className="w-full cursor-text truncate bg-transparent px-4 py-[9px] text-left text-[15px] leading-5 text-foreground focus:outline-none"
+                tabIndex={collapsed ? 0 : -1}
+                title={text || placeholder}
+              >
+                {text || <span className="text-foreground/50">{placeholder}</span>}
+              </button>
+            </div>
+
+            {/* Expanded content row（稳态收缩时 invisible；展开过渡结束回 auto） */}
+            <div
+              ref={expandedRowRef}
+              className={`overflow-hidden transition-[height] duration-300 ease-out ${animPhase === 'none' && collapsed ? 'invisible' : ''}`}
+              style={{ height: typeof expandedRowH === 'number' ? `${expandedRowH}px` : expandedRowH }}
+              aria-hidden={collapsed}
+              onTransitionEnd={handleRowTransitionEnd}
+            >
+              <div className="px-3.5 py-[9px]">
+                {/* Attachment chips */}
+                {attachments.length > 0 && (
+                  <div className="mb-2 flex flex-wrap gap-1.5">
+                    {attachments.map((att, idx) => (
+                      <div key={idx} className="inline-flex max-w-[200px] items-center gap-1 rounded-full bg-foreground/[0.07] px-2.5 py-1 text-[11px]">
+                        <Paperclip className="h-3 w-3 flex-shrink-0 text-muted-foreground" />
+                        <span className="truncate">{att.name}</span>
+                        <button
+                          onClick={() => removeAttachment(idx)}
+                          aria-label={`${t('common.close')}: ${att.name}`}
+                          className="-mr-0.5 flex-shrink-0 rounded-full p-0.5 text-muted-foreground transition-colors hover:text-destructive"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {uploadError && (
+                  <div className="mb-2 flex items-start gap-2 rounded-xl bg-destructive/10 px-2.5 py-2 text-[11px] text-destructive">
+                    <span className="flex-1 break-words">{t('chat.uploadFailed', { message: uploadError })}</span>
+                    <button onClick={() => setUploadError('')} className="mt-0.5 flex-shrink-0 hover:opacity-70">
                       <X className="h-3 w-3" />
                     </button>
                   </div>
-                ))}
-              </div>
-            )}
-
-            {uploadError && (
-              <div className="mb-2 flex items-start gap-2 rounded-xl bg-destructive/10 px-2.5 py-2 text-[11px] text-destructive">
-                <span className="flex-1 break-words">{t('chat.uploadFailed', { message: uploadError })}</span>
-                <button onClick={() => setUploadError('')} className="mt-0.5 flex-shrink-0 hover:opacity-70">
-                  <X className="h-3 w-3" />
-                </button>
-              </div>
-            )}
-
-            <textarea
-              ref={textareaRef}
-              value={text}
-              onChange={handleChange}
-              onKeyDown={handleKeyDown}
-              onInput={handleInput}
-              placeholder={placeholder}
-              disabled={isInputDisabled}
-              rows={3}
-              className="block max-h-[200px] w-full min-w-0 max-w-full resize-none overflow-x-hidden overflow-y-auto break-words bg-transparent py-1 text-sm leading-relaxed placeholder:text-muted-foreground/70 focus:outline-none disabled:opacity-50"
-            />
-            {/* 底部操作条：左「+」收纳附件 / 分组 / 无限演算，右发送或停止。
-                分组与无限演算是开关项，选择后菜单保持打开，避免「点一下菜单就消失」。 */}
-            <div className="flex items-center justify-between pt-1.5">
-              <div className="flex min-w-0 items-center gap-2">
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <button
-                      type="button"
-                      disabled={isInputDisabled}
-                      className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-border/60 bg-foreground/[0.04] text-muted-foreground transition-colors hover:bg-foreground/[0.08] hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 data-[state=open]:bg-foreground/[0.08] data-[state=open]:text-foreground"
-                      aria-label={t('chat.moreActions')}
-                      title={t('chat.moreActions')}
-                    >
-                      <Plus className="h-4 w-4" />
-                    </button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="start" side="top" className="w-60 text-sm">
-                    {supportAttachments !== false && (
-                      <DropdownMenuItem
-                        className="gap-2 py-2"
-                        disabled={isInputDisabled || uploading}
-                        onSelect={() => fileInputRef.current?.click()}
-                      >
-                        {uploading ? <Upload className="h-4 w-4 animate-pulse" /> : <Paperclip className="h-4 w-4" />}
-                        <span className="flex-1">{t('chat.addAttachment')}</span>
-                      </DropdownMenuItem>
-                    )}
-
-                    {/* 分组（工作区）：草稿态可选；已有会话锁定不可移动，整组隐藏 */}
-                    {!collapsed && conversationId == null && (workspaces?.length ?? 0) > 0 && (
-                      <>
-                        {supportAttachments !== false && <DropdownMenuSeparator />}
-                        <div className="px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">{t('chat.workspacePicker')}</div>
-                        <DropdownMenuItem className="gap-2 py-2" onSelect={() => onNewChatWorkspaceChange?.(null)}>
-                          <Folder className="h-4 w-4" />
-                          <span className="flex-1 truncate">{t('sidebar.ungrouped')}</span>
-                          {newChatWorkspaceId == null && <Check className="h-3.5 w-3.5 text-primary" />}
-                        </DropdownMenuItem>
-                        {workspaces!.map((ws) => (
-                          <DropdownMenuItem key={ws.id} className="gap-2 py-2" onSelect={() => onNewChatWorkspaceChange?.(ws.id)}>
-                            <Folder className="h-4 w-4" />
-                            <span className="flex-1 truncate">{ws.name}</span>
-                            {newChatWorkspaceId === ws.id && <Check className="h-3.5 w-3.5 text-primary" />}
-                          </DropdownMenuItem>
-                        ))}
-                      </>
-                    )}
-
-                    {supportInfiniteMode !== false && (
-                      <>
-                        {(supportAttachments !== false || (!collapsed && conversationId == null && (workspaces?.length ?? 0) > 0)) && (
-                          <DropdownMenuSeparator />
-                        )}
-                        <DropdownMenuItem
-                          className="gap-2 py-2"
-                          role="menuitemcheckbox"
-                          aria-checked={infiniteMode}
-                          onSelect={(e) => {
-                            e.preventDefault()
-                            onInfiniteModeChange(!infiniteMode)
-                          }}
-                        >
-                          <Infinity className="h-4 w-4" />
-                          <span className="flex-1">{t('chat.infiniteMode')}</span>
-                          {infiniteMode && <Check className="h-3.5 w-3.5 text-primary" />}
-                        </DropdownMenuItem>
-                      </>
-                    )}
-
-                    {onNewWorkflow && (
-                      <>
-                        <DropdownMenuSeparator />
-                        <DropdownMenuItem className="gap-2 py-2" onSelect={onNewWorkflow}>
-                          <GitMerge className="h-4 w-4" />
-                          <span className="flex-1">{t('workflow.menuLabel')}</span>
-                          {workflowConfigured && <Check className="h-3.5 w-3.5 text-primary" />}
-                        </DropdownMenuItem>
-                      </>
-                    )}
-                  </DropdownMenuContent>
-                </DropdownMenu>
-                <input ref={fileInputRef} type="file" multiple className="hidden" onChange={handleFileSelect} />
-              </div>
-              <div className="flex items-center gap-2">
-                {disabled && onCancel ? (
-                  <>
-                    <GlassButton
-                      size="md"
-                      material="tinted"
-                      className="w-10 !px-0 bg-destructive text-white"
-                      aria-label={t('chat.stopGenerating')}
-                      icon={<Square className="h-4 w-4" />}
-                      onClick={() => setStopDialogOpen(true)}
-                    />
-                    <Dialog open={stopDialogOpen} onOpenChange={setStopDialogOpen}>
-                      <DialogContent>
-                        <DialogHeader>
-                          <DialogTitle>{t('chat.stopConfirmTitle')}</DialogTitle>
-                          <DialogDescription>{t('chat.stopConfirmDescription')}</DialogDescription>
-                        </DialogHeader>
-                        <DialogFooter>
-                          <Button variant="outline" onClick={() => setStopDialogOpen(false)}>
-                            {t('common.cancel')}
-                          </Button>
-                          <Button
-                            variant="destructive"
-                            onClick={() => {
-                              setStopDialogOpen(false)
-                              onCancel()
-                            }}
-                          >
-                            {t('chat.stopConfirmAction')}
-                          </Button>
-                        </DialogFooter>
-                      </DialogContent>
-                    </Dialog>
-                  </>
-                ) : (
-                  <GlassButton
-                    size="md"
-                    material="tinted"
-                    className="w-10 !px-0 bg-primary text-primary-foreground"
-                    aria-label={t('chat.send')}
-                    disabled={cannotSend || !hasContent}
-                    icon={disabled ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowUp className="h-4 w-4" />}
-                    onClick={handleSend}
-                  />
                 )}
+
+                <textarea
+                  ref={textareaRef}
+                  value={text}
+                  onChange={handleChange}
+                  onKeyDown={handleKeyDown}
+                  onInput={handleInput}
+                  placeholder={placeholder}
+                  disabled={isInputDisabled}
+                  rows={1}
+                  className={`block max-h-[200px] w-full min-w-0 resize-none overflow-x-hidden overflow-y-auto break-words bg-transparent py-0 text-[15px] leading-5 text-foreground placeholder:text-foreground/50 focus:outline-none focus-visible:outline-none disabled:opacity-50 ${showSend || showStop ? 'pr-10' : ''}`}
+                />
               </div>
             </div>
+
+            {/* 发送 / 停止：框内右下角。发送键只在有内容时出现，主色实心圆 */}
+            {showStop && (
+              <button
+                type="button"
+                onClick={() => setStopDialogOpen(true)}
+                aria-label={t('chat.stopGenerating')}
+                title={t('chat.stopGenerating')}
+                className="absolute bottom-1.5 right-1.5 inline-flex h-7 w-7 items-center justify-center rounded-full bg-destructive text-destructive-foreground shadow-[0_6px_16px_-8px_hsl(var(--destructive)/0.9)] transition-[background-color,transform] hover:brightness-110 active:scale-95"
+              >
+                <Square className="h-3.5 w-3.5" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleSend}
+              disabled={!showSend}
+              aria-label={t('chat.send')}
+              aria-hidden={!showSend || undefined}
+              tabIndex={showSend ? 0 : -1}
+              className={`absolute bottom-1.5 right-1.5 inline-flex h-7 w-7 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-[0_6px_16px_-8px_hsl(var(--primary)/0.9)] transition-[opacity,scale,background-color] duration-200 ease-out hover:brightness-110 active:scale-95 ${showSend ? 'scale-100 opacity-100' : 'pointer-events-none scale-50 opacity-0'}`}
+            >
+              <ArrowUp className="h-3.5 w-3.5" />
+            </button>
           </div>
+
+          {/* 外发光：自身透明——非 inset 的 box-shadow 只画在边框盒之外，故不会遮住输入区 */}
+          <div
+            aria-hidden
+            className={`ai-glow pointer-events-none absolute inset-0 rounded-[22px] transition-opacity duration-700 ease-out ${disabled ? 'opacity-100' : 'opacity-0'}`}
+          />
+          {/* 描边：-inset-px 让 2px 彩环正好压在盒子原有的 1px 边框上 */}
+          <div
+            aria-hidden
+            className={`ai-aura pointer-events-none absolute -inset-px rounded-[22px] transition-opacity duration-700 ease-out ${disabled ? 'opacity-100' : 'opacity-0'}`}
+          />
         </div>
       </div>
-      {/* 外发光：自身透明——非 inset 的 box-shadow 只画在边框盒之外，故不会遮住输入区 */}
-      <div
-        aria-hidden
-        className={`ai-glow pointer-events-none absolute inset-0 rounded-[24px] transition-opacity duration-700 ease-out ${disabled ? 'opacity-100' : 'opacity-0'}`}
-      />
-      {/* 描边：-inset-px 让 2px 彩环正好压在盒子原有的 1px 边框上（所以盒子本身不用改边框） */}
-      <div
-        aria-hidden
-        className={`ai-aura pointer-events-none absolute -inset-px rounded-[24px] transition-opacity duration-700 ease-out ${disabled ? 'opacity-100' : 'opacity-0'}`}
-      />
-      </div>
 
-      {/* 会话状态条（已有会话：输入框下方一行，不显工作区下拉）。
+      {/* 停止确认 */}
+      <Dialog open={stopDialogOpen} onOpenChange={setStopDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t('chat.stopConfirmTitle')}</DialogTitle>
+            <DialogDescription>{t('chat.stopConfirmDescription')}</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setStopDialogOpen(false)}>
+              {t('common.cancel')}
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => {
+                setStopDialogOpen(false)
+                onCancel?.()
+              }}
+            >
+              {t('chat.stopConfirmAction')}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* 会话状态条（已有会话：输入条下方一行，不显工作区下拉）。
           层级：上下文占比是唯一「会逼人采取动作」的指标（越满越该开新会话），
           因此允许它单独着色；其余三项一律 muted，避免四项同权重谁也读不出来。 */}
       {!collapsed && conversationId != null && stats && (

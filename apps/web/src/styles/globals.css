@@ -354,20 +354,15 @@
   backdrop-filter: blur(12px) saturate(150%);
 }
 
-/* Scrollbar */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+/* 滚动条：原生一律零宽、不绘制。滚动中的位置由 ScrollIndicator 叠加层显示——
+   ::-webkit-scrollbar 的宽度会进布局，滚动条一出现内容就会横向抖一下。 */
+* {
+  scrollbar-width: none;
 }
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-::-webkit-scrollbar-thumb {
-  background: hsl(var(--muted-foreground) / 0.3);
-  border-radius: 3px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: hsl(var(--muted-foreground) / 0.5);
+*::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
 }
 
 /* Mermaid chart container */

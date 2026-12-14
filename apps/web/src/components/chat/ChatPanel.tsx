@@ -390,7 +390,9 @@ export function ChatPanel({
         onScroll={handleScroll}
         className={showStandingArt
           ? 'standing-chat-layer absolute inset-x-0 bottom-0 overflow-y-auto px-4 z-10'
-          : 'absolute inset-0 overflow-y-auto px-4 pt-[76px] z-10'}
+          // 空态自己带内距（标题 / 输入条各自 px），外层不再加 px-4，
+          // 否则输入条的「+」会比顶栏按钮多缩进 16px。
+          : `absolute inset-0 overflow-y-auto pt-[76px] z-10 ${hasMessages ? 'px-4' : ''}`}
       >
         {!hasMessages && viewLoading ? (
           // 会话切换中：快照未落分区——显示加载态，而非误触发「新会话」空态
