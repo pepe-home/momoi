@@ -149,7 +149,7 @@ export function WorkBuddyCredentialPanel() {
   return (
     <div>
       <label className="text-sm font-medium">{t('settings.gatewayCredential')}</label>
-      <div className="mt-1 rounded-lg border bg-muted/30 p-4 space-y-3">
+      <div className="mt-1 rounded-2xl inset-surface bg-foreground/[0.04] p-4 space-y-3">
         <div className="flex items-center gap-2 text-sm">
           <ShieldCheck className={loggedIn && !expired ? 'h-4 w-4 text-green-500' : 'h-4 w-4 text-muted-foreground'} />
           <span className="font-medium">
@@ -200,7 +200,7 @@ export function WorkBuddyCredentialPanel() {
           <div className="space-y-1">
             <p className="text-sm text-destructive break-words">{t('settings.workbuddyQrUnavailable')}</p>
             <div className="flex items-start gap-2">
-              <code className="flex-1 break-all rounded bg-muted px-2 py-1 text-xs">{login.auth_url}</code>
+              <code className="flex-1 break-all rounded bg-foreground/[0.06] px-2 py-1 text-xs">{login.auth_url}</code>
               <Button
                 size="sm"
                 variant="outline"

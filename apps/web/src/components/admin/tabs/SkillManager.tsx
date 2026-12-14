@@ -71,7 +71,7 @@ export const SkillManager = forwardRef<SkillManagerHandle>(function SkillManager
       ) : (
         <div className="space-y-2">
           {skills.map((s) => (
-          <div key={s.manifest?.name || s.name} className="flex items-center justify-between p-3 border rounded-md">
+          <div key={s.manifest?.name || s.name} className="flex items-center justify-between p-3 inset-surface rounded-2xl">
             <div className="min-w-0 flex-1 mr-4">
               <p className="font-medium text-sm truncate">{s.manifest?.name || s.name}</p>
               <p className="text-xs text-muted-foreground truncate">{s.manifest?.description || s.description}</p>

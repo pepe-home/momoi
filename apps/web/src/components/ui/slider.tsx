@@ -30,15 +30,15 @@ const Slider = React.forwardRef<HTMLDivElement, SliderProps>(
       <div
         ref={ref}
         className={cn(
-          'relative flex w-full touch-none select-none items-center',
-          disabled && 'opacity-50 pointer-events-none',
+          'relative flex w-full touch-none select-none items-center py-2',
+          disabled && 'pointer-events-none opacity-50',
           className,
         )}
         {...props}
       >
-        <div className="relative h-1.5 w-full grow overflow-hidden rounded-full bg-primary/20">
+        <div className="relative h-1.5 w-full grow overflow-hidden rounded-full bg-foreground/10">
           <div
-            className="absolute h-full bg-primary transition-all"
+            className="absolute h-full rounded-full bg-primary transition-[width] duration-100 ease-out"
             style={{ width: `${percentage}%` }}
           />
         </div>
@@ -50,11 +50,11 @@ const Slider = React.forwardRef<HTMLDivElement, SliderProps>(
           value={currentValue}
           onChange={handleChange}
           disabled={disabled}
-          className="absolute inset-0 w-full h-1.5 cursor-pointer opacity-0"
+          className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
           style={{ margin: 0 }}
         />
         <div
-          className="absolute top-1/2 -translate-y-1/2 h-4 w-4 rounded-full border border-primary/50 bg-background shadow-sm transition-colors hover:border-primary pointer-events-none"
+          className="pointer-events-none absolute top-1/2 h-4 w-4 -translate-y-1/2 rounded-full border border-black/10 bg-white shadow-[0_2px_6px_rgba(10,18,36,0.28)] transition-[border-color] hover:border-primary/60"
           style={{ left: `calc(${percentage}% - ${percentage === 0 ? 0 : percentage === 100 ? 1 : 0.5}rem)` }}
         />
       </div>

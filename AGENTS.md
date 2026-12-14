@@ -59,6 +59,7 @@ pnpm test         # 运行各包测试（server：提示词规则引擎单测 + 
 ### 代码规范
 
 - UI 组件使用 shadcn/ui 模式（Radix + Tailwind + CVA）；基础组件在 `apps/web/src/components/ui/`。
+- 材质：界面为「极光底 → 磨砂面板 → 玻璃控件」三层。玻璃控件一律用 `apps/web/src/components/liquid-glass/`（上游原样复制，**不改引擎 / 着色器**，只通过 props 与 `className` / `bg-*` / `text-*` / `--glass-tint` 定制）；面板、侧栏、对话框是普通元素 + `.panel`；设计令牌与材质变量集中在 `src/styles/globals.css`（Tailwind v4 CSS-first 配置，无 `tailwind.config.js`）。
 - 业务组件按域放在 `apps/web/src/components/{chat,sidebar,settings,auth,admin,shell,docs,memory,cards}/`。
 - React Hooks（`useChat` / `useAdminPanel` / `useDocsPanel` / `useMemoryPanel` 等）在 `apps/web/src/hooks/`。
 - API 客户端在 `apps/web/src/lib/api.ts`；服务端路由在 `apps/server/src/routes/`。

@@ -89,7 +89,7 @@ export function DocsViewer({ docPath, onTocChange }: DocsViewerProps) {
 
   if (!docPath) {
     return (
-      <div className="flex-1 flex items-center justify-center bg-background">
+      <div className="flex-1 flex items-center justify-center">
         <div className="text-center text-muted-foreground">
           <p className="text-sm">从侧边栏选择一篇文档查看</p>
         </div>
@@ -98,19 +98,19 @@ export function DocsViewer({ docPath, onTocChange }: DocsViewerProps) {
   }
 
   if (loading) {
-    return <Loading className="flex-1 bg-background" />
+    return <Loading className="flex-1" />
   }
 
   if (!content) {
     return (
-      <div className="flex-1 flex items-center justify-center bg-background">
+      <div className="flex-1 flex items-center justify-center">
         <p className="text-sm text-muted-foreground">文档加载失败</p>
       </div>
     )
   }
 
   return (
-    <div className="flex-1 overflow-y-auto bg-background">
+    <div className="flex-1 overflow-y-auto">
       <div className="max-w-3xl mx-auto px-6 py-8">
         {/* Markdown content */}
         <article ref={articleRef} className="prose prose-sm dark:prose-invert max-w-none
@@ -121,11 +121,11 @@ export function DocsViewer({ docPath, onTocChange }: DocsViewerProps) {
           prose-h4:text-base prose-h4:font-semibold prose-h4:mt-4 prose-h4:mb-2
           prose-p:leading-7 prose-p:mb-4
           prose-li:my-1
-          prose-code:bg-muted prose-code:px-1.5 prose-code:py-0.5 prose-code:rounded prose-code:text-sm prose-code:font-normal
+          prose-code:bg-foreground/[0.06] prose-code:px-1.5 prose-code:py-0.5 prose-code:rounded prose-code:text-sm prose-code:font-normal
           prose-code:before:content-none prose-code:after:content-none
           prose-pre:bg-zinc-100 prose-pre:dark:bg-zinc-800 prose-pre:text-zinc-900 prose-pre:dark:text-zinc-100 prose-pre:shadow-sm prose-pre:border
           prose-table:border prose-table:border-collapse
-          prose-th:border prose-th:px-3 prose-th:py-2 prose-th:bg-muted prose-th:text-sm prose-th:font-medium
+          prose-th:border prose-th:px-3 prose-th:py-2 prose-th:bg-foreground/[0.06] prose-th:text-sm prose-th:font-medium
           prose-td:border prose-td:px-3 prose-td:py-2 prose-td:text-sm
           prose-blockquote:border-l-4 prose-blockquote:border-muted-foreground/30 prose-blockquote:pl-4 prose-blockquote:text-muted-foreground
           prose-a:text-primary prose-a:underline

@@ -35,7 +35,7 @@ export function StatCard({ props }: CardComponentProps) {
   return (
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
       {items.map((item, i) => (
-        <div key={i} className="min-w-0 rounded-lg border border-border/60 bg-background/40 px-3 py-2.5">
+        <div key={i} className="min-w-0 rounded-2xl inset-surface border-border/60 bg-(--inset-bg) px-3 py-2.5">
           <div className="truncate text-xs text-muted-foreground">{item.label}</div>
           <div className="mt-1 truncate text-xl font-semibold leading-none tracking-tight">
             {item.value}

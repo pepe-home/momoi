@@ -110,7 +110,7 @@ export const MessageList = React.memo(function MessageList({ messages, onSuggest
     }), [messages, isQqGroup, isWorld, agents, agentAvatar, agentVoiceEnabled, agentVoiceMap, fallbackAgentName, lastAssistantIdxFromEnd])
 
   return (
-    <div className="space-y-2 max-w-3xl mx-auto">
+    <div className="mx-auto max-w-3xl space-y-4 py-2">
       {displayMessages.map(({ msg, idx, displayContent, msgAgentAvatar, msgAgentName, msgVoiceEnabled, msgAgentId, showSuggestions }) => (
         <MessageBubble
           key={msg.id != null ? `db-${msg.id}` : `idx-${idx}`}

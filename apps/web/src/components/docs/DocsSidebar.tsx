@@ -39,7 +39,7 @@ export function DocsSidebar({ docs, activeDoc, onSelect }: DocsSidebarProps) {
   const groups = groupDocs(docs)
 
   return (
-    <div className="flex flex-col h-full w-72 bg-card border-r">
+    <div className="flex h-full w-64 flex-col border-r border-border/50 bg-transparent xl:w-72">
       {/* Doc tree */}
       <ScrollArea className="flex-1 sidebar-scroll-area">
         <div className="p-2 space-y-3 w-full">
@@ -52,10 +52,10 @@ export function DocsSidebar({ docs, activeDoc, onSelect }: DocsSidebarProps) {
                 {group.items.map((doc) => (
                   <button
                     key={doc.path}
-                    className={`w-full flex items-center gap-2.5 h-9 px-3 rounded-sm text-sm font-normal transition-colors min-w-0 overflow-hidden text-left ${
+                    className={`flex h-9 w-full min-w-0 items-center gap-2.5 overflow-hidden rounded-xl px-2.5 text-left text-[13px] transition-colors ${
                       activeDoc === doc.path
-                        ? 'bg-accent text-accent-foreground'
-                        : 'text-muted-foreground hover:text-foreground hover:bg-accent/50'
+                        ? 'bg-(--inset-hover) font-medium text-foreground'
+                        : 'text-muted-foreground hover:text-foreground hover:bg-(--inset-hover)'
                     }`}
                     onClick={() => onSelect(doc.path)}
                   >

@@ -12,7 +12,7 @@ export function MockWorkspace() {
   return (
     <div className="flex items-center gap-3">
       {/* Workspace card: folder header + indented conversations + shared files */}
-      <div className="w-[150px] h-[170px] rounded-lg border border-border bg-card overflow-hidden shadow-sm flex flex-col">
+      <div className="w-[150px] h-[170px] rounded-2xl inset-surface border-border bg-card overflow-hidden shadow-sm flex flex-col">
         {/* Folder header */}
         <div className="flex items-center gap-1 px-2 py-1.5 border-b border-border">
           <ChevronDown className="h-3 w-3 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -38,11 +38,11 @@ export function MockWorkspace() {
 
         {/* Shared file strip */}
         <div className="flex items-center gap-1 px-2 py-1.5 border-t border-border">
-          <span className="flex items-center gap-1 min-w-0 rounded bg-muted px-1 py-0.5 text-[8px] leading-none">
+          <span className="flex items-center gap-1 min-w-0 rounded bg-foreground/[0.06] px-1 py-0.5 text-[8px] leading-none">
             <FileText className="h-2.5 w-2.5 shrink-0 text-primary" aria-hidden="true" />
             <span className="truncate">{t('intro.mock.docName')}</span>
           </span>
-          <span className="flex items-center gap-1 min-w-0 rounded bg-muted px-1 py-0.5 text-[8px] leading-none">
+          <span className="flex items-center gap-1 min-w-0 rounded bg-foreground/[0.06] px-1 py-0.5 text-[8px] leading-none">
             <ImageIcon className="h-2.5 w-2.5 shrink-0 text-primary" aria-hidden="true" />
             <span className="truncate">{t('intro.mock.imageName')}</span>
           </span>
@@ -50,7 +50,7 @@ export function MockWorkspace() {
       </div>
 
       {/* Document viewer */}
-      <div className="w-[104px] h-[150px] rounded-lg border border-border bg-card p-2 shadow-sm shrink-0 flex flex-col">
+      <div className="w-[104px] h-[150px] rounded-2xl inset-surface border-border bg-card p-2 shadow-sm shrink-0 flex flex-col">
         <div className="flex items-center gap-1 mb-2">
           <BookOpen className="h-3 w-3 shrink-0 text-primary" aria-hidden="true" />
           <span className="text-[8px] font-medium leading-none truncate">{t('intro.mock.docViewerTitle')}</span>

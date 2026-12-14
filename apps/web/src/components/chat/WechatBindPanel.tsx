@@ -170,7 +170,7 @@ export function WechatBindPanel({ convId, onBack, onComplete }: WechatBindPanelP
           <div className="flex flex-col items-center gap-3 py-2">
             <p className="text-sm text-muted-foreground">{t('wechatBind.scanning')}</p>
             {state.qrcode_data_uri ? (
-              <div className="border rounded-lg p-3 bg-white">
+              <div className="inset-surface rounded-2xl p-3 bg-white">
                 <img
                   src={state.qrcode_data_uri}
                   alt="WeChat QR Code"

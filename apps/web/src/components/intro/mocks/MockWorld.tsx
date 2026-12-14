@@ -10,9 +10,9 @@ import { useTranslation } from 'react-i18next'
 export function MockWorld() {
   const { t } = useTranslation()
   // Member avatars — four semantic fills so the row reads as "several AIs".
-  const members = ['bg-primary', 'bg-secondary', 'bg-muted border border-border', 'bg-accent']
+  const members = ['bg-primary', 'bg-foreground/[0.06]', 'bg-foreground/[0.06] border border-border', 'bg-(--inset-hover)']
   return (
-    <div className="w-[260px] rounded-lg border border-border bg-card overflow-hidden shadow-sm">
+    <div className="w-[260px] rounded-2xl inset-surface border-border bg-card overflow-hidden shadow-sm">
       <div className="flex flex-col h-[185px]">
         {/* World header: name + member avatars */}
         <div className="flex items-center gap-2 px-2.5 py-2 border-b border-border">
@@ -26,7 +26,7 @@ export function MockWorld() {
         </div>
 
         {/* World laws card */}
-        <div className="mx-2.5 mt-2 rounded-md border border-border bg-background px-2 py-1.5">
+        <div className="mx-2.5 mt-2 rounded-2xl inset-surface border-border bg-(--inset-bg) px-2 py-1.5">
           <div className="flex items-center gap-1 mb-1 text-[8px] text-muted-foreground">
             <Scale className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
             <span>{t('workflow.worldLaws')}</span>
@@ -39,8 +39,8 @@ export function MockWorld() {
         <div className="flex-1 flex flex-col justify-center gap-1.5 px-2.5 py-2 min-h-0">
           {[0, 1].map((i) => (
             <div key={i} className="flex items-start gap-1.5">
-              <span className={`h-3.5 w-3.5 rounded-full shrink-0 ${i === 0 ? 'bg-primary' : 'bg-secondary'}`} />
-              <div className="flex-1 rounded-md bg-muted px-2 py-1">
+              <span className={`h-3.5 w-3.5 rounded-full shrink-0 ${i === 0 ? 'bg-primary' : 'bg-foreground/[0.06]'}`} />
+              <div className="flex-1 rounded-md bg-foreground/[0.06] px-2 py-1">
                 <span className="block h-1.5 w-full rounded bg-muted-foreground/40" />
                 <span className="block h-1.5 w-3/5 rounded bg-muted-foreground/25 mt-1" />
               </div>

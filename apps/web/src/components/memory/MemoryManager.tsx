@@ -125,7 +125,7 @@ export function MemoryManager({ agentId, agent, memories, loading, onChanged }: 
           {agent?.avatar ? (
             <img src={agent.avatar} alt="" className="w-6 h-6 rounded-full object-cover flex-shrink-0" />
           ) : (
-            <div className="w-6 h-6 rounded-full bg-muted flex items-center justify-center text-xs font-medium flex-shrink-0">
+            <div className="w-6 h-6 rounded-full bg-foreground/[0.06] flex items-center justify-center text-xs font-medium flex-shrink-0">
               {agentName.charAt(0)}
             </div>
           )}
@@ -156,13 +156,13 @@ export function MemoryManager({ agentId, agent, memories, loading, onChanged }: 
       ) : (
         <div className="space-y-2">
           {paged.map((m) => (
-            <div key={m.id} className="flex items-start justify-between p-3 border rounded-md">
+            <div key={m.id} className="flex items-start justify-between p-3 inset-surface rounded-2xl">
               <div className="flex-1 min-w-0 mr-4">
                 <p className="text-sm whitespace-pre-wrap break-words line-clamp-3">{m.content}</p>
                 <div className="flex items-center gap-2 mt-1.5">
                   <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs ${
                     m.source === 'agent'
-                      ? 'bg-secondary text-secondary-foreground'
+                      ? 'bg-foreground/[0.06] text-secondary-foreground'
                       : 'bg-primary/10 text-primary'
                   }`}>
                     {t(m.source === 'agent' ? 'memory.sourceAgent' : 'memory.sourceUser')}
@@ -217,7 +217,7 @@ export function MemoryManager({ agentId, agent, memories, loading, onChanged }: 
                 onChange={(e) => setFormContent(e.target.value)}
                 rows={6}
                 placeholder={t('memory.contentPlaceholder')}
-                className="w-full mt-1 rounded-md border bg-background px-3 py-2 text-sm"
+                className="w-full mt-1 rounded-xl inset-surface px-3 py-2 text-sm"
               />
               <p className="mt-1 text-xs text-muted-foreground text-right tabular-nums">
                 {formContent.length} / {MAX_CONTENT_LENGTH}

@@ -140,7 +140,7 @@ export function NewWorkflowDialog({
         </DialogHeader>
 
         {/* 模式选择 */}
-        <div className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1">
+        <div className="grid grid-cols-2 gap-1 rounded-lg bg-foreground/[0.06] p-1">
           {(['group', 'world'] as WorkflowMode[]).map((m) => (
             <button
               key={m}
@@ -148,7 +148,7 @@ export function NewWorkflowDialog({
               disabled={submitting}
               onClick={() => setMode(m)}
               className={`rounded-md py-1.5 text-sm font-medium transition-colors disabled:opacity-50 ${
-                mode === m ? 'bg-background shadow-sm' : 'text-muted-foreground hover:text-foreground'
+                mode === m ? 'bg-(--inset-bg) shadow-sm' : 'text-muted-foreground hover:text-foreground'
               }`}
             >
               {t(m === 'group' ? 'workflow.modeGroup' : 'workflow.modeWorld')}

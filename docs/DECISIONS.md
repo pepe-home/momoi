@@ -65,7 +65,7 @@
 | ADR-D59 | 3D 角色实时表演——语义手势库 + 姿态逃生舱、标准化骨骼一次编写全模型通用 | 已采纳 | [decisions/08-sandbox-world.md](decisions/08-sandbox-world.md#adr-d59) |
 | ADR-D60 | 世界模拟角色状态——定义/值双 JSON 列、update_state 工具与轮末中立结算双轨、第 8 卡型 'state' | 已采纳 | [decisions/08-sandbox-world.md](decisions/08-sandbox-world.md#adr-d60) |
 | ADR-D61 | 本地 SQLite driver 从 sql.js 换为 node:sqlite（根治满载丢数据） | 已采纳 | [decisions/08-sandbox-world.md](decisions/08-sandbox-world.md#adr-d61) |
-| ADR-D62 | Tailwind CSS v4 评估——因钉钉 WebView 硬约束暂不升级 | 备选 | [decisions/08-sandbox-world.md](decisions/08-sandbox-world.md#adr-d62) |
+| ADR-D62 | Tailwind CSS v4 评估——因钉钉 WebView 硬约束暂不升级 | 已废弃（D79 推翻） | [decisions/08-sandbox-world.md](decisions/08-sandbox-world.md#adr-d62) |
 | ADR-D63 | 封禁即时生效（修复 JWT 吊销漏洞）+ homura app-kit/auth 换装评估存档 | 已采纳 | [decisions/08-sandbox-world.md](decisions/08-sandbox-world.md#adr-d63) |
 | ADR-D64 | WorkBuddy 智能源——把插件内核移植进服务端，而非旁挂 xrl-router | 已采纳 | [decisions/09-workbuddy.md](decisions/09-workbuddy.md#adr-d64) |
 | ADR-D66 | WorkBuddy 登录改为服务端截获微信二维码，面板不再弹出网页 | 已废弃 | [decisions/09-workbuddy.md](decisions/09-workbuddy.md#adr-d66) |
@@ -80,3 +80,4 @@
 | ADR-D76 | 不做横向扩展——单实例是显式架构约束，不是待修缺陷 | 已采纳 | [decisions/10-build-quota.md](decisions/10-build-quota.md#adr-d76) |
 | ADR-D77 | 限流分桶 + 周额度用 token 账本 | 已采纳 | [decisions/10-build-quota.md](decisions/10-build-quota.md#adr-d77) |
 | ADR-D78 | 认证内核换装 homura auth——稳定 user id + password/OIDC/FIDO2 | 已采纳 | [decisions/11-auth-homura.md](decisions/11-auth-homura.md) |
+| ADR-D79 | 界面换装 LiquidGlass，Tailwind 升级 v4（推翻 D62） | 已采纳 | [decisions/12-ui-liquid-glass.md](decisions/12-ui-liquid-glass.md) |

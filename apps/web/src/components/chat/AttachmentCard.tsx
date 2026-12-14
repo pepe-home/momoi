@@ -74,7 +74,7 @@ export function AttachmentCard({ attachment }: AttachmentCardProps) {
     <div className="max-w-[260px]">
       <button
         onClick={handleClick}
-        className="inline-flex items-center gap-2.5 px-3 py-2 rounded-lg border bg-background/80 hover:bg-muted/50 transition-colors group/card w-full text-left"
+        className="inset-surface group/card inline-flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left transition-colors hover:bg-(--inset-hover)"
         title={error || attachment.name}
       >
         <div className="flex-shrink-0">
@@ -87,7 +87,7 @@ export function AttachmentCard({ attachment }: AttachmentCardProps) {
         <Download className="h-3.5 w-3.5 flex-shrink-0 text-muted-foreground group-hover/card:text-foreground transition-colors" />
       </button>
       {error && (
-        <div className="mt-1 px-2 py-1 rounded bg-destructive/10 text-destructive text-xs break-words">
+        <div className="mt-1 rounded-lg bg-destructive/10 px-2 py-1 text-xs break-words text-destructive">
           {t('chat.downloadFailed', { message: error })}
         </div>
       )}

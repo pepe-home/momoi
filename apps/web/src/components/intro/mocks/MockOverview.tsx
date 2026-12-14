@@ -31,26 +31,26 @@ export function MockOverview() {
   const commitHash = import.meta.env.VITE_GIT_HASH ?? 'unknown'
 
   return (
-    <div className="relative w-[260px] rounded-lg border border-border bg-card overflow-hidden shadow-sm">
+    <div className="relative w-[260px] rounded-2xl inset-surface border-border bg-card overflow-hidden shadow-sm">
       <div className="flex h-[170px]">
         {/* Sidebar strip */}
-        <div className="w-16 shrink-0 bg-accent/40 border-r border-border p-2 space-y-2">
+        <div className="w-16 shrink-0 bg-foreground/[0.04] border-r border-border p-2 space-y-2">
           <div className="h-2 rounded bg-primary/60" />
           <div className="h-1.5 rounded bg-muted-foreground/30" />
           <div className="h-1.5 rounded bg-muted-foreground/30" />
           <div className="h-1.5 w-2/3 rounded bg-muted-foreground/20" />
         </div>
         {/* Chat area */}
-        <div className="flex-1 bg-background flex flex-col p-2.5 gap-2 min-w-0">
+        <div className="flex-1 bg-(--inset-bg) flex flex-col p-2.5 gap-2 min-w-0">
           <div className="flex-1 flex flex-col justify-center gap-2">
             {/* AI bubble */}
-            <div className="self-start max-w-[80%] h-2.5 w-3/5 rounded-lg rounded-bl-sm bg-muted" />
+            <div className="self-start max-w-[80%] h-2.5 w-3/5 rounded-lg rounded-bl-sm bg-foreground/[0.06]" />
             {/* User bubble */}
             <div className="self-end max-w-[80%] h-2.5 w-2/5 rounded-lg rounded-br-sm bg-primary" />
           </div>
           {/* Input bar */}
           <div
-            className={`h-5 rounded-md border border-border bg-card flex items-center px-2 overflow-hidden transition-colors ${
+            className={`h-5 rounded-2xl inset-surface border-border bg-card flex items-center px-2 overflow-hidden transition-colors ${
               hashRevealed ? 'border-primary/50 bg-primary/5' : ''
             }`}
           >
@@ -67,7 +67,7 @@ export function MockOverview() {
         <button
           type="button"
           onClick={onSparkleClick}
-          className="flex items-center justify-center h-9 w-9 rounded-full bg-card border border-border shadow-sm hover:bg-accent transition-colors cursor-default"
+          className="flex items-center justify-center h-9 w-9 rounded-full bg-card border border-border shadow-sm hover:bg-(--inset-hover) transition-colors cursor-default"
           aria-label="Sparkle"
         >
           <Sparkles className="h-4 w-4 text-primary" aria-hidden="true" />

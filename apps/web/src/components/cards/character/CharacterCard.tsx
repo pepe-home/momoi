@@ -341,7 +341,7 @@ export function CharacterCard({ props }: CardComponentProps) {
   }, [data])
 
   return (
-    <div className="relative overflow-hidden rounded-md border border-border/60 bg-gradient-to-b from-muted/40 to-muted/10">
+    <div className="relative overflow-hidden rounded-2xl inset-surface border-border/60 bg-gradient-to-b from-muted/40 to-muted/10">
       <div ref={containerRef} style={{ height: data.height }} />
       {status.kind === 'loading' && (
         <div className="absolute inset-0 flex items-center justify-center">

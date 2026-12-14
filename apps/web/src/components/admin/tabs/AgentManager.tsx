@@ -96,7 +96,7 @@ function AgentRow({
   if (!isEditing && agent) {
     if (isNeutral) {
       return (
-        <div className="border rounded-md p-3 bg-muted/30">
+        <div className="inset-surface rounded-2xl p-3 bg-foreground/[0.04]">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3 min-w-0 flex-1">
               <div className="h-8 w-8 rounded-full bg-primary/10 flex items-center justify-center flex-shrink-0">
@@ -118,7 +118,7 @@ function AgentRow({
     }
 
     return (
-      <div className="flex items-center justify-between p-3 border rounded-md">
+      <div className="flex items-center justify-between p-3 inset-surface rounded-2xl">
         <div className="flex items-center gap-3 min-w-0 flex-1">
           {agent.avatar ? (
             <img src={agent.avatar} alt={agent.name} className="h-8 w-8 rounded-full object-cover flex-shrink-0" />
@@ -149,7 +149,7 @@ function AgentRow({
 
   // --- Edit mode ---
   return (
-    <div className="border rounded-md p-4 space-y-4">
+    <div className="inset-surface rounded-2xl p-4 space-y-4">
       {/* Name */}
       {isNeutral ? (
         <div>
@@ -176,7 +176,7 @@ function AgentRow({
             {formAvatar ? (
               <img src={formAvatar} alt={t('settings.altAvatarPreview')} className="h-10 w-10 rounded-full object-cover" />
             ) : (
-              <div className="h-10 w-10 rounded-full bg-muted flex items-center justify-center">
+              <div className="h-10 w-10 rounded-full bg-foreground/[0.06] flex items-center justify-center">
                 <Upload className="h-4 w-4 text-muted-foreground" />
               </div>
             )}
@@ -215,7 +215,7 @@ function AgentRow({
           value={formSystemPrompt}
           onChange={(e) => setFormSystemPrompt(e.target.value)}
           rows={8}
-          className="w-full mt-1 rounded-md border bg-background px-3 py-2 text-sm font-mono"
+          className="w-full mt-1 rounded-xl inset-surface px-3 py-2 text-sm font-mono"
         />
       </div>
 
@@ -653,7 +653,7 @@ export const AgentManager = forwardRef<AgentManagerHandle>(function AgentManager
             <>
               {/* 统一模型 — 置于中立 Agent 之上，一次性改写全部智能体（含中立 Agent）的模型 */}
               {neutralAgent && (
-                <div className="flex items-center gap-3 p-3 border rounded-md">
+                <div className="flex items-center gap-3 p-3 inset-surface rounded-2xl">
                   <div className="h-8 w-8 rounded-full bg-primary/10 flex items-center justify-center flex-shrink-0">
                     <Layers className="h-4 w-4 text-primary" />
                   </div>

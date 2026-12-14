@@ -92,7 +92,7 @@ export function WorkspacePanel({ workspaceId, workspaceName, activeConversationI
           return (
             <li key={path}>
               <button
-                className="flex w-full min-w-0 items-center gap-1.5 rounded-md py-1.5 pr-2 text-left text-sm hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="flex w-full min-w-0 items-center gap-1.5 rounded-xl py-1.5 pr-2 text-left text-[13px] transition-colors hover:bg-(--inset-hover) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/45"
                 style={pad}
                 onClick={() => toggleDir(path)}
                 aria-expanded={open}
@@ -112,7 +112,7 @@ export function WorkspacePanel({ workspaceId, workspaceName, activeConversationI
             <a
               href={activeConversationId ? fileUrl(activeConversationId, path) : undefined}
               download
-              className="group flex min-w-0 items-center gap-2 rounded-md py-1.5 pr-2 text-sm hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="group flex min-w-0 items-center gap-2 rounded-xl py-1.5 pr-2 text-[13px] transition-colors hover:bg-(--inset-hover) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/45"
               style={pad}
               title={path}
             >
@@ -126,10 +126,10 @@ export function WorkspacePanel({ workspaceId, workspaceName, activeConversationI
       })
 
   return (
-    <div className="flex h-full flex-col bg-card">
+    <div className="flex h-full flex-col">
       {/* 标题行：开关与刷新由壳层浮动按钮承担，面板内不再重复 */}
       {/* 标题行：标题 + 文件数纵向堆叠（与左栏顶栏同构），50px 高度对齐 60px 外壳行 */}
-      <div className="flex flex-col justify-center px-4 border-b shrink-0" style={{ height: '60px' }}>
+      <div className="flex shrink-0 flex-col justify-center border-b border-border/50 px-4" style={{ height: '60px' }}>
         <h2 className="text-sm font-semibold leading-tight truncate">
           {workspaceName || t('artifacts.title')}
         </h2>
@@ -141,7 +141,7 @@ export function WorkspacePanel({ workspaceId, workspaceName, activeConversationI
       </div>
 
       <ScrollArea className="flex-1">
-        <div className="p-2">
+        <div className="p-2.5">
           {loading ? (
             <Loading className="py-16" />
           ) : rootEntries.length > 0 ? (

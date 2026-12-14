@@ -114,7 +114,7 @@ export const GatewaySettings = forwardRef<GatewaySettingsHandle, GatewaySettings
 
   if (loadError) {
     return (
-      <div className="flex items-center gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+      <div className="flex items-center gap-2 rounded-2xl inset-surface border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
         <AlertTriangle className="h-4 w-4 flex-shrink-0" />
         <span className="flex-1 min-w-0">
           {t('settings.loadFailed')}
@@ -170,7 +170,7 @@ export const GatewaySettings = forwardRef<GatewaySettingsHandle, GatewaySettings
                     onClick={() => setShowApiKey(!showApiKey)}
                     aria-label={t(showApiKey ? 'settings.hideApiKey' : 'settings.showApiKey')}
                     aria-pressed={showApiKey}
-                    className="absolute right-1 top-1/2 -translate-y-1/2 inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-accent transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="absolute right-1 top-1/2 -translate-y-1/2 inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-(--inset-hover) transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     {showApiKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                   </button>

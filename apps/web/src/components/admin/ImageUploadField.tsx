@@ -23,7 +23,7 @@ const ACCEPT = 'image/png,image/jpeg,image/webp'
 
 const PREVIEW_CLASS: Record<NonNullable<ImageUploadFieldProps['variant']>, string> = {
   circle: 'h-10 w-10 rounded-full object-cover',
-  standing: 'h-24 w-16 rounded object-contain object-bottom bg-muted/40',
+  standing: 'h-24 w-16 rounded object-contain object-bottom bg-foreground/[0.06]',
 }
 
 /**
@@ -59,7 +59,7 @@ export function ImageUploadField({
         {value ? (
           <img src={value} alt={alt} className={PREVIEW_CLASS[variant]} />
         ) : (
-          <div className={`${PREVIEW_CLASS[variant]} flex items-center justify-center bg-muted`}>
+          <div className={`${PREVIEW_CLASS[variant]} flex items-center justify-center bg-foreground/[0.06]`}>
             <ImageIcon className="h-4 w-4 text-muted-foreground" />
           </div>
         )}

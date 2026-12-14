@@ -272,7 +272,7 @@ export const UserManager = forwardRef<UserManagerHandle>(function UserManager(_p
         ) : (
           <div className="space-y-2 mt-1">
             {oidcProviders.map((p) => (
-              <div key={p.id} className="flex items-center justify-between p-3 border rounded-md">
+              <div key={p.id} className="flex items-center justify-between p-3 inset-surface rounded-2xl">
                 <div className="flex-1 min-w-0 mr-4">
                   <p className="font-medium text-sm truncate">{p.name}</p>
                   <p className="text-xs text-muted-foreground truncate">{p.issuer}</p>
@@ -318,11 +318,11 @@ export const UserManager = forwardRef<UserManagerHandle>(function UserManager(_p
         <p className="text-muted-foreground">{t('settings.noUsers')}</p>
       ) : (
         <>
-          <div className="rounded-md border overflow-x-auto">
+          <div className="rounded-2xl inset-surface overflow-x-auto">
             {/* whitespace-nowrap：内容不换行 → 窄屏时溢出并触发容器横向滑动；
                 w-full：宽屏时撑满，不因禁止换行而收缩 */}
             <table className="w-full text-sm whitespace-nowrap">
-              <thead className="bg-muted/50">
+              <thead className="bg-foreground/[0.05]">
                 <tr>
                   <th className="text-left px-3 py-2 font-medium">{t('settings.userUsername')}</th>
                   <th className="text-left px-3 py-2 font-medium">{t('settings.userOidcBindings')}</th>

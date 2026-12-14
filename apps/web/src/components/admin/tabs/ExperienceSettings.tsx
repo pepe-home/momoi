@@ -144,7 +144,7 @@ export function ExperienceSettings() {
 
   if (loadError) {
     return (
-      <div className="flex items-center gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+      <div className="flex items-center gap-2 rounded-2xl inset-surface border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
         <AlertTriangle className="h-4 w-4 flex-shrink-0" />
         <span className="flex-1 min-w-0">
           {t('settings.loadFailed')}
@@ -181,7 +181,7 @@ export function ExperienceSettings() {
               {config.app_favicon ? (
                 <img src={config.app_favicon} alt={t('settings.sectionFaviconAlt')} className="h-8 w-8 rounded" />
               ) : (
-                <div className="h-8 w-8 rounded bg-muted flex items-center justify-center text-xs text-muted-foreground">{t('settings.placeholderDefaultFavicon')}</div>
+                <div className="h-8 w-8 rounded bg-foreground/[0.06] flex items-center justify-center text-xs text-muted-foreground">{t('settings.placeholderDefaultFavicon')}</div>
               )}
               <input ref={faviconInputRef} type="file" accept="image/*" className="hidden" onChange={handleFaviconChange} />
               <Button variant="outline" size="sm" onClick={() => faviconInputRef.current?.click()}>
@@ -206,7 +206,7 @@ export function ExperienceSettings() {
                   style={{ backgroundImage: `url(${config.app_background})`, backgroundSize: 'cover', backgroundPosition: 'center' }}
                 />
               ) : (
-                <div className="h-12 w-12 rounded bg-muted flex items-center justify-center text-xs text-muted-foreground">{t('settings.placeholderNoBackground')}</div>
+                <div className="h-12 w-12 rounded bg-foreground/[0.06] flex items-center justify-center text-xs text-muted-foreground">{t('settings.placeholderNoBackground')}</div>
               )}
               <input ref={backgroundInputRef} type="file" accept="image/*" className="hidden" onChange={handleBackgroundChange} />
               <Button variant="outline" size="sm" onClick={() => backgroundInputRef.current?.click()}>

@@ -30,7 +30,7 @@ function CostBoard() {
   if (loading) return <Loading />
   if (!board || board.total_tokens === 0) {
     return (
-      <div className="rounded-md border p-4">
+      <div className="rounded-2xl inset-surface p-4">
         <h3 className="text-sm font-semibold mb-1">{t('settings.costBoard')}</h3>
         <p className="text-muted-foreground text-sm">{t('settings.costNoData')}</p>
       </div>
@@ -40,7 +40,7 @@ function CostBoard() {
   const maxDay = Math.max(...board.by_day.map((d) => d.tokens), 1)
 
   return (
-    <div className="rounded-md border p-4">
+    <div className="rounded-2xl inset-surface p-4">
       <div className="flex items-baseline justify-between mb-3">
         <h3 className="text-sm font-semibold">{t('settings.costBoard')}</h3>
         <span className="text-xs text-muted-foreground">{t('settings.costBoardRange', { days: board.days })}</span>
@@ -59,7 +59,7 @@ function CostBoard() {
             {board.by_day.map((d) => (
               <div key={d.date} className="flex items-center gap-2 text-xs">
                 <span className="w-20 shrink-0 text-muted-foreground">{d.date.slice(5)}</span>
-                <div className="flex-1 h-2 rounded bg-muted overflow-hidden">
+                <div className="flex-1 h-2 rounded bg-foreground/[0.06] overflow-hidden">
                   <div className="h-full bg-primary" style={{ width: `${(d.tokens / maxDay) * 100}%` }} />
                 </div>
                 <span className="w-16 text-right tabular-nums">{tokensToMtok(d.tokens)}</span>
@@ -154,11 +154,11 @@ export function ReviewPanel() {
         <p className="text-muted-foreground">{t('settings.statsNoConversations')}</p>
       ) : (
         <>
-          <div className="rounded-md border overflow-x-auto">
+          <div className="rounded-2xl inset-surface overflow-x-auto">
             {/* whitespace-nowrap：内容不换行 → 窄屏时溢出并触发容器横向滑动；
                 w-full：宽屏时撑满，不因禁止换行而收缩 */}
             <table className="w-full text-sm whitespace-nowrap">
-              <thead className="bg-muted/50">
+              <thead className="bg-foreground/[0.05]">
                 <tr>
                   <th className="text-left px-3 py-2 font-medium">{t('settings.statsUser')}</th>
                   <th className="text-left px-3 py-2 font-medium">{t('settings.statsTitle')}</th>
@@ -170,7 +170,7 @@ export function ReviewPanel() {
                 {paginatedConversations.map((conv) => (
                   <React.Fragment key={conv.id}>
                     <tr
-                      className={`border-t cursor-pointer hover:bg-muted/30 transition-colors ${expandedConvId === conv.id ? 'bg-muted/50' : ''}`}
+                      className={`border-t cursor-pointer hover:bg-foreground/[0.04] transition-colors ${expandedConvId === conv.id ? 'bg-foreground/[0.05]' : ''}`}
                       onClick={() => handleRowClick(conv.id)}
                     >
                       <td className="px-3 py-2 truncate max-w-[160px]" title={conv.user_id || undefined}>
@@ -182,7 +182,7 @@ export function ReviewPanel() {
                     </tr>
                     {expandedConvId === conv.id && (
                       <tr>
-                        <td colSpan={4} className="px-3 py-4 bg-muted/20 whitespace-normal">
+                        <td colSpan={4} className="px-3 py-4 bg-foreground/[0.03] whitespace-normal">
                           {loadingMessages ? (
                             <Loading className="py-4" size="sm" />
                           ) : expandedMessages.length === 0 ? (
@@ -190,7 +190,7 @@ export function ReviewPanel() {
                           ) : (
                             <div className="space-y-3 max-h-[400px] overflow-y-auto">
                               {expandedMessages.map((msg) => (
-                                <div key={msg.id} className="rounded-md border bg-background p-3">
+                                <div key={msg.id} className="rounded-xl inset-surface p-3">
                                   <div className="flex items-center justify-between mb-2">
                                     <span className="text-xs font-medium text-muted-foreground">{roleLabel(msg)}</span>
                                     <span className="text-xs text-muted-foreground">{formatTime(msg.created_at)}</span>

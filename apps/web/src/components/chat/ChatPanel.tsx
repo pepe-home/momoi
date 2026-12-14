@@ -402,10 +402,10 @@ export function ChatPanel({
             <div className="w-full max-w-3xl">
               <div className="mb-4 px-4">
                 {isWorld ? (
-                  <h2 className="text-xl font-semibold flex items-center justify-center gap-1 flex-wrap text-center">
+                  <h2 className="flex flex-wrap items-center justify-center gap-1.5 text-center text-[26px] font-semibold leading-tight tracking-[-0.02em]">
                     <span>{timeGreeting}{t('chat.greetingSuffix')}</span>
                     <Select value={selectedAgentId || ''} onValueChange={(v) => onAgentChange?.(v)}>
-                      <SelectTrigger className="h-auto w-auto gap-1 border-none bg-transparent p-0 text-xl font-semibold text-primary shadow-none underline decoration-primary/30 underline-offset-4 hover:decoration-primary focus-visible:ring-2 focus-visible:ring-ring [&>svg]:h-5 [&>svg]:w-5" aria-label={t('chat.targetAgent')}>
+                      <SelectTrigger className="h-auto w-auto gap-1 border-none bg-transparent p-0 text-[26px] font-semibold text-primary shadow-none underline decoration-primary/30 underline-offset-5 transition-colors hover:decoration-primary focus-visible:ring-2 focus-visible:ring-ring [&>svg]:h-5 [&>svg]:w-5" aria-label={t('chat.targetAgent')}>
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -416,14 +416,14 @@ export function ChatPanel({
                     </Select>
                   </h2>
                 ) : isGroup ? (
-                  <h2 className="text-xl font-semibold">{t('chat.groupGreeting')}</h2>
+                  <h2 className="text-[26px] font-semibold leading-tight tracking-[-0.02em]">{t('chat.groupGreeting')}</h2>
                 ) : agentsLoading ? (
                   <Loading className="py-6" />
                 ) : hasAgents ? (
-                  <h2 className="text-xl font-semibold flex items-center justify-center gap-1 flex-wrap text-center">
+                  <h2 className="flex flex-wrap items-center justify-center gap-1.5 text-center text-[26px] font-semibold leading-tight tracking-[-0.02em]">
                     <span>{timeGreeting}{t('chat.greetingSuffix')}</span>
                     <Select value={selectedAgentId || ''} onValueChange={(v) => onAgentChange?.(v)}>
-                      <SelectTrigger className="h-auto w-auto gap-1 border-none bg-transparent p-0 text-xl font-semibold text-primary shadow-none underline decoration-primary/30 underline-offset-4 hover:decoration-primary focus-visible:ring-2 focus-visible:ring-ring [&>svg]:h-5 [&>svg]:w-5" aria-label={t('chat.targetAgent')}>
+                      <SelectTrigger className="h-auto w-auto gap-1 border-none bg-transparent p-0 text-[26px] font-semibold text-primary shadow-none underline decoration-primary/30 underline-offset-5 transition-colors hover:decoration-primary focus-visible:ring-2 focus-visible:ring-ring [&>svg]:h-5 [&>svg]:w-5" aria-label={t('chat.targetAgent')}>
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -434,7 +434,7 @@ export function ChatPanel({
                     </Select>
                   </h2>
                 ) : (
-                  <h2 className="text-center text-xl font-semibold text-destructive">{t('settings.agentRequired')}</h2>
+                  <h2 className="text-center text-[26px] font-semibold leading-tight tracking-[-0.02em] text-destructive">{t('settings.agentRequired')}</h2>
                 )}
               </div>
 
@@ -472,7 +472,7 @@ export function ChatPanel({
                         key={idx}
                         onClick={() => handleSend(q)}
                         disabled={loading || noAgents}
-                        className="inline-flex items-center px-4 py-2 rounded-full border border-border bg-background text-sm text-muted-foreground hover:text-foreground hover:border-primary/50 hover:bg-primary/5 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                        className="suggestion-chip px-4 py-2 text-[13px]"
                       >
                         {q}
                       </button>

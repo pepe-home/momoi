@@ -10,13 +10,13 @@ import { useTranslation } from 'react-i18next'
 export function MockChat() {
   const { t } = useTranslation()
   return (
-    <div className="w-[260px] rounded-lg border border-border bg-card overflow-hidden shadow-sm">
+    <div className="w-[260px] rounded-2xl inset-surface border-border bg-card overflow-hidden shadow-sm">
       <div className="flex flex-col h-[190px]">
         {/* Agent strip (group members) */}
         <div className="flex items-center gap-1.5 px-2.5 py-2 border-b border-border">
           <span className="h-4 w-4 rounded-full bg-primary ring-1 ring-primary ring-offset-1 ring-offset-card" />
-          <span className="h-4 w-4 rounded-full bg-secondary" />
-          <span className="h-4 w-4 rounded-full bg-muted border border-border" />
+          <span className="h-4 w-4 rounded-full bg-foreground/[0.06]" />
+          <span className="h-4 w-4 rounded-full bg-foreground/[0.06] border border-border" />
         </div>
 
         {/* Messages */}
@@ -33,7 +33,7 @@ export function MockChat() {
           {/* Agent A answer */}
           <div className="self-start flex items-end gap-1 max-w-[85%]">
             <span className="h-3.5 w-3.5 rounded-full bg-primary shrink-0" />
-            <div className="rounded-lg rounded-bl-sm bg-muted px-2 py-1.5">
+            <div className="rounded-lg rounded-bl-sm bg-foreground/[0.06] px-2 py-1.5">
               <span className="block text-[8px] leading-none text-muted-foreground mb-1">{t('intro.mock.agentA')}</span>
               <span className="block h-1.5 w-full rounded bg-muted-foreground/40" />
               <span className="block h-1.5 w-3/5 rounded bg-muted-foreground/30 mt-1" />
@@ -42,8 +42,8 @@ export function MockChat() {
 
           {/* Agent B typing */}
           <div className="self-start flex items-end gap-1">
-            <span className="h-3.5 w-3.5 rounded-full bg-secondary shrink-0" />
-            <div className="rounded-lg rounded-bl-sm bg-muted px-2 py-1.5">
+            <span className="h-3.5 w-3.5 rounded-full bg-foreground/[0.06] shrink-0" />
+            <div className="rounded-lg rounded-bl-sm bg-foreground/[0.06] px-2 py-1.5">
               <span className="block text-[8px] leading-none text-muted-foreground mb-1">{t('intro.mock.agentB')}</span>
               <span className="flex items-center gap-0.5" aria-label={t('intro.mock.typing')}>
                 <span className="h-1 w-1 rounded-full bg-muted-foreground animate-pulse" />
@@ -56,7 +56,7 @@ export function MockChat() {
 
         {/* Input bar + Infinite Mode toggle */}
         <div className="flex items-center gap-2 px-2.5 pb-2.5">
-          <div className="flex-1 flex items-center justify-between h-6 rounded-md border border-border bg-background px-1.5">
+          <div className="flex-1 flex items-center justify-between h-6 rounded-lg inset-surface border-border bg-(--inset-bg) px-1.5">
             <span className="text-[9px] text-muted-foreground truncate">{t('intro.mock.inputPlaceholder')}</span>
             <Send className="h-3 w-3 text-primary shrink-0" aria-hidden="true" />
           </div>

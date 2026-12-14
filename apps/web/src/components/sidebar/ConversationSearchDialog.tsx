@@ -99,9 +99,9 @@ export function ConversationSearchDialog({ open, onClose, onSelect }: Conversati
 
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) onClose() }}>
-      <DialogContent className="max-w-md p-0 gap-0 overflow-hidden">
-        <DialogHeader className="p-4 pb-2">
-          <DialogTitle className="text-base">{t('sidebar.searchConversations')}</DialogTitle>
+      <DialogContent className="max-w-md gap-0 overflow-hidden p-0">
+        <DialogHeader className="px-4 pb-2 pt-4">
+          <DialogTitle>{t('sidebar.searchConversations')}</DialogTitle>
         </DialogHeader>
         <div className="px-4 pb-2">
           <div className="relative">
@@ -115,7 +115,8 @@ export function ConversationSearchDialog({ open, onClose, onSelect }: Conversati
             />
           </div>
         </div>
-        <div className="max-h-80 overflow-y-auto border-t px-2 py-2 space-y-0.5">
+        {(loading || debouncedQ) && (
+        <div className="max-h-80 space-y-0.5 overflow-y-auto border-t border-border/50 px-2 py-2">
           {loading && (
             <div className="flex items-center justify-center py-6 text-muted-foreground">
               <Spinner />
@@ -124,13 +125,10 @@ export function ConversationSearchDialog({ open, onClose, onSelect }: Conversati
           {!loading && debouncedQ && results.length === 0 && (
             <p className="text-sm text-muted-foreground text-center py-6">{t('sidebar.searchNoResults')}</p>
           )}
-          {!loading && !debouncedQ && (
-            <p className="text-xs text-muted-foreground/70 text-center py-6">{t('sidebar.searchPlaceholder')}</p>
-          )}
           {!loading && results.map((r) => (
             <button
               key={r.conversation.id}
-              className="w-full flex items-start gap-2 px-2 py-2 rounded-md text-left hover:bg-accent/50 transition-colors cursor-pointer"
+              className="flex w-full cursor-pointer items-start gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-(--inset-hover)"
               onClick={() => { onSelect(r.conversation.id); onClose() }}
             >
               <span className="flex-shrink-0 mt-0.5 text-muted-foreground">
@@ -155,9 +153,10 @@ export function ConversationSearchDialog({ open, onClose, onSelect }: Conversati
             </button>
           ))}
         </div>
+      )}
 
         {/* 唯一的关闭入口：点遮罩与 Esc 已禁用 */}
-        <DialogFooter className="border-t p-3">
+        <DialogFooter className="border-t border-border/50 p-3">
           <Button variant="outline" onClick={onClose}>
             {t('common.cancel')}
           </Button>

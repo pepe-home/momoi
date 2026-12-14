@@ -98,7 +98,7 @@ export const McpManager = forwardRef<McpManagerHandle>(function McpManager(_prop
       ) : (
         <div className="space-y-2">
           {servers.map((s) => (
-            <div key={s.id} className="flex items-center justify-between p-3 border rounded-md">
+            <div key={s.id} className="flex items-center justify-between p-3 inset-surface rounded-2xl">
               <div className="flex-1 min-w-0 mr-4">
                 <p className="font-medium text-sm truncate">{s.name}</p>
                 <p className="text-xs text-muted-foreground truncate">{s.url}</p>

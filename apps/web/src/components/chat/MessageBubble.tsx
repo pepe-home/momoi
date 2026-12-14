@@ -129,7 +129,7 @@ export const MessageBubble = React.memo(function MessageBubble({
   const canEdit = !!onEdit && message.id != null && !message.streaming
 
   const editor = (
-    <div className={`w-full max-w-full rounded-lg border border-primary/30 bg-background p-2 text-left ${isUser ? 'ml-auto' : ''}`}>
+    <div className={`inset-surface w-full max-w-full rounded-2xl border-primary/40 p-2.5 text-left ${isUser ? 'ml-auto' : ''}`}>
       <textarea
         ref={editRef}
         value={draft}
@@ -162,7 +162,7 @@ export const MessageBubble = React.memo(function MessageBubble({
       <div className={`flex gap-3 ${isUser ? 'flex-row-reverse' : ''} group`}>
         {/* Avatar — only show for assistant messages */}
         {!isUser && (
-          <div className="flex-shrink-0 w-8 h-8 rounded-full flex items-center justify-center overflow-hidden bg-secondary">
+          <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center overflow-hidden rounded-full bg-foreground/[0.06] ring-1 ring-black/5 dark:ring-white/10">
             {agentAvatar ? (
               <img src={agentAvatar} alt={t('common.altAgentAvatar')} className="h-full w-full object-cover" />
             ) : (
@@ -177,7 +177,7 @@ export const MessageBubble = React.memo(function MessageBubble({
           <div className={`flex-1 min-w-0 ${isUser ? 'text-right' : ''}`}>
             {/* Sender/agent name label — assistant in group chat, or user in QQ group */}
             {agentName && (
-              <div className={`text-xs text-muted-foreground mb-1 ${isUser ? 'mr-1' : 'ml-1'}`}>{agentName}</div>
+              <div className={`mb-1 text-[11px] font-medium text-muted-foreground ${isUser ? 'mr-1' : 'ml-1'}`}>{agentName}</div>
             )}
 
             {editing ? editor : (
@@ -189,7 +189,7 @@ export const MessageBubble = React.memo(function MessageBubble({
                   </>
                 ) : !isUser ? (
                   /* Streaming placeholder — content not yet arrived */
-                  <div className={`inline-block max-w-full rounded-lg px-4 py-3 bg-card/60 backdrop-blur-sm border`}>
+                  <div className="inset-surface inline-block max-w-full rounded-[20px] rounded-tl-md px-4 py-3">
                     {message.streaming && !message.content ? (
                       <div className="flex gap-1">
                         <span className="w-2 h-2 bg-current rounded-full animate-bounce" style={{ animationDelay: '0ms' }} />
@@ -206,8 +206,10 @@ export const MessageBubble = React.memo(function MessageBubble({
                 {isUser && (
                   <div className="mb-1">
                     <div
-                      className={`inline-block max-w-full rounded-lg px-4 py-3 text-left backdrop-blur-sm ${
-                        isWorld ? 'border border-amber-500/30 bg-amber-500/60 text-amber-900 dark:text-amber-100' : 'bg-primary/60 text-primary-foreground'
+                      className={`inline-block max-w-full rounded-[20px] rounded-tr-md px-4 py-3 text-left ${
+                        isWorld
+                          ? 'border border-amber-500/30 bg-amber-400/25 text-amber-900 dark:text-amber-100'
+                          : 'bg-primary text-primary-foreground shadow-[0_14px_30px_-20px_hsl(var(--primary)/0.95)]'
                       }`}
                     >
                       {message.streaming && !message.content ? (
@@ -311,7 +313,7 @@ function groupAndRenderTrace(trace: TraceEntry[], streaming?: boolean, verbose?:
     } else {
       // text
       elements.push(
-        <div key={`text-${i}`} className={`inline-block max-w-full rounded-lg px-4 py-3 bg-card/60 backdrop-blur-sm border mb-1`}>
+        <div key={`text-${i}`} className="inset-surface mb-1 inline-block max-w-full rounded-[20px] rounded-tl-md px-4 py-3">
           <MessageContent content={entry.text} streaming={streaming && i === trace.length - 1} isUser={false} />
         </div>
       )
@@ -322,7 +324,7 @@ function groupAndRenderTrace(trace: TraceEntry[], streaming?: boolean, verbose?:
   // This bridges the gap between thinking blocks and the first real response.
   if (streaming && !trace.some((e) => e.type === 'text')) {
     elements.push(
-      <div key="loading-dots" className={`inline-block max-w-full rounded-lg px-4 py-3 bg-card/60 backdrop-blur-sm border mb-1`}>
+      <div key="loading-dots" className="inset-surface mb-1 inline-block max-w-full rounded-[20px] rounded-tl-md px-4 py-3">
         <div className="flex gap-1">
           <span className="w-2 h-2 bg-current rounded-full animate-bounce" style={{ animationDelay: '0ms' }} />
           <span className="w-2 h-2 bg-current rounded-full animate-bounce" style={{ animationDelay: '150ms' }} />
@@ -349,7 +351,7 @@ function ToolCallStack({ entries, streaming }: { entries: TraceEntry[]; streamin
     <div className="mb-1">
       <button
         onClick={() => setExpanded(!expanded)}
-        className="text-xs bg-muted/60 backdrop-blur-sm rounded-md px-3 py-2 flex items-center gap-2 min-w-0 hover:bg-muted/80 transition-colors w-full text-left"
+        className="inset-surface flex w-full min-w-0 items-center gap-2 rounded-xl px-3 py-2 text-left text-[11px] transition-colors hover:bg-(--inset-hover)"
       >
         <ChevronRight className={`h-3 w-3 transition-transform flex-shrink-0 ${expanded ? 'rotate-90' : ''}`} />
         <span className="font-medium">
@@ -377,7 +379,7 @@ function ToolCallDetail({ tc }: { tc: Extract<TraceEntry, { type: 'tool_call' }>
   return (
     <div>
       <div
-        className="text-xs bg-muted/60 backdrop-blur-sm rounded-md px-3 py-2 min-w-0 cursor-pointer"
+        className="inset-surface min-w-0 cursor-pointer rounded-xl px-3 py-2 text-[11px]"
         onClick={() => tc.result && setShowFull(!showFull)}
       >
         <div className="flex items-center gap-2">

@@ -33,23 +33,23 @@ export function MemorySidebar({ agents, memories, activeAgentId, onSelect }: Mem
     return (
       <button
         key={id}
-        className={`w-full flex items-center gap-2.5 h-9 px-3 rounded-sm text-sm font-normal transition-colors min-w-0 overflow-hidden text-left ${
+        className={`flex h-9 w-full min-w-0 items-center gap-2.5 overflow-hidden rounded-xl px-2.5 text-left text-[13px] transition-colors ${
           activeAgentId === id
-            ? 'bg-accent text-accent-foreground'
-            : 'text-muted-foreground hover:text-foreground hover:bg-accent/50'
+            ? 'bg-(--inset-hover) font-medium text-foreground'
+            : 'text-muted-foreground hover:text-foreground hover:bg-(--inset-hover)'
         }`}
         onClick={() => onSelect(id)}
       >
         {avatar ? (
           <img src={avatar} alt="" className="w-5 h-5 rounded-full object-cover flex-shrink-0" />
         ) : (
-          <div className="w-5 h-5 rounded-full bg-muted flex items-center justify-center text-xs font-medium flex-shrink-0">
+          <div className="w-5 h-5 rounded-full bg-foreground/[0.06] flex items-center justify-center text-xs font-medium flex-shrink-0">
             {name.charAt(0)}
           </div>
         )}
         <MarqueeText text={name} />
         {count > 0 && (
-          <span className="ml-auto inline-flex items-center rounded-full bg-secondary text-secondary-foreground px-2 text-xs shrink-0">
+          <span className="ml-auto inline-flex items-center rounded-full bg-foreground/[0.06] text-secondary-foreground px-2 text-xs shrink-0">
             {count}
           </span>
         )}
@@ -58,7 +58,7 @@ export function MemorySidebar({ agents, memories, activeAgentId, onSelect }: Mem
   }
 
   return (
-    <div className="flex flex-col h-full w-72 bg-card border-r">
+    <div className="flex h-full w-64 flex-col border-r border-border/50 bg-transparent xl:w-72">
       {/* Agent list */}
       <ScrollArea className="flex-1 sidebar-scroll-area">
         <div className="p-2 space-y-3 w-full">

@@ -1,9 +1,16 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import "tailwindcss";
+
+/* 显式声明扫描面：monorepo 下自动探测只从 CSS 所在位置向上，容易漏掉共享包 */
+@source "../";
+@source "../../../../packages/shared/src";
+
+/* 深色模式由 useTheme 在 <html> 上挂 .dark 驱动（与旧 darkMode: 'class' 等价） */
+@custom-variant dark (&:where(.dark, .dark *));
+
+@plugin "@tailwindcss/typography";
 
 /* ---- 字体 ----
-   无衬线 SF Pro SC，等宽 JetBrains Mono。
+   无衬线 SF Pro SC（PingFang），等宽 JetBrains Mono。
    字体变量只指向确定字体、不写 fallback 链：加载失败应当暴露出来，
    而不是被系统字体悄悄顶替成另一种观感。 */
 @font-face {
@@ -37,28 +44,83 @@
   font-display: swap;
 }
 
+/* ---- 设计令牌 → Tailwind 主题 ----
+   色值统一用 HSL 三元组，便于 /透明度 语法；面板与玻璃的材质用 rgba 令牌，
+   因为它们要叠在极光背景之上（hsl 无法表达「透出背景」的层次）。 */
+@theme inline {
+  --color-background: hsl(var(--background));
+  --color-foreground: hsl(var(--foreground));
+  --color-card: hsl(var(--card));
+  --color-card-foreground: hsl(var(--card-foreground));
+  --color-popover: hsl(var(--popover));
+  --color-popover-foreground: hsl(var(--popover-foreground));
+  --color-primary: hsl(var(--primary));
+  --color-primary-foreground: hsl(var(--primary-foreground));
+  --color-secondary: hsl(var(--secondary));
+  --color-secondary-foreground: hsl(var(--secondary-foreground));
+  --color-destructive: hsl(var(--destructive));
+  --color-destructive-foreground: hsl(var(--destructive-foreground));
+  --color-muted: hsl(var(--muted));
+  --color-muted-foreground: hsl(var(--muted-foreground));
+  --color-accent: hsl(var(--accent));
+  --color-accent-foreground: hsl(var(--accent-foreground));
+  --color-border: hsl(var(--border));
+  --color-input: hsl(var(--input));
+  --color-ring: hsl(var(--ring));
+
+  --font-sans: "SF Pro SC";
+  --font-mono: "JetBrains Mono";
+
+  --radius-lg: var(--radius);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-sm: calc(var(--radius) - 4px);
+}
+
+@theme {
+  --radius-panel: 28px;
+  --radius-panel-sm: 20px;
+  --animate-slide-up: slide-up 0.3s ease-out;
+  --animate-pin-shake: pin-shake 1.1s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+  --animate-aurora: aurora-drift 48s ease-in-out infinite alternate;
+}
+
 @layer base {
   :root {
-    --background: 0 0% 100%;
-    --foreground: 240 10% 3.9%;
+    --background: 226 30% 92%;
+    --foreground: 228 32% 10%;
     --card: 0 0% 100%;
-    --card-foreground: 240 10% 3.9%;
+    --card-foreground: 228 32% 10%;
     --popover: 0 0% 100%;
-    --popover-foreground: 240 10% 3.9%;
-    --primary: 240 5.9% 10%;
-    --primary-foreground: 0 0% 98%;
-    --secondary: 240 4.8% 95.9%;
-    --secondary-foreground: 240 5.9% 10%;
-    --muted: 240 4.8% 95.9%;
-    --muted-foreground: 240 3.8% 46.1%;
-    --accent: 240 4.8% 95.9%;
-    --accent-foreground: 240 5.9% 10%;
-    --destructive: 0 84.2% 60.2%;
-    --destructive-foreground: 0 0% 98%;
-    --border: 240 5.9% 90%;
-    --input: 240 5.9% 90%;
-    --ring: 240 5.9% 10%;
-    --radius: 0.75rem;
+    --popover-foreground: 228 32% 10%;
+    --primary: 212 100% 50%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 225 20% 92%;
+    --secondary-foreground: 228 30% 14%;
+    --muted: 225 18% 92%;
+    --muted-foreground: 226 12% 42%;
+    --accent: 225 22% 89%;
+    --accent-foreground: 228 30% 12%;
+    --destructive: 4 88% 56%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 226 16% 85%;
+    --input: 226 16% 82%;
+    --ring: 212 100% 50%;
+
+    /* 材质：面板 / 内嵌面 / 描边 / 投影。极光背景之下，面板是「一片霜」 */
+    --radius: 16px;
+    --panel-bg: rgba(255, 255, 255, 0.68);
+    --panel-border: rgba(255, 255, 255, 0.9);
+    --panel-highlight: rgba(255, 255, 255, 0.9);
+    --panel-shadow: 0 28px 64px -34px rgba(24, 38, 76, 0.55), 0 2px 8px rgba(24, 38, 76, 0.07);
+    --inset-bg: rgba(255, 255, 255, 0.56);
+    --inset-border: rgba(20, 34, 64, 0.07);
+    --inset-hover: rgba(255, 255, 255, 0.78);
+    --chrome-bg: rgba(255, 255, 255, 0.72);
+    --chrome-border: rgba(20, 34, 64, 0.08);
+    --chip-bg: rgba(255, 255, 255, 0.56);
+    --chip-border: rgba(20, 34, 64, 0.09);
+    --chip-hover: rgba(255, 255, 255, 0.86);
+
     /* 生成式卡片分类色板（dataviz 校验：亮色表面 #ffffff 全 PASS；
        aqua/yellow/magenta 对比度 <3:1 → 配套可见图例与直接标注作 relief） */
     --chart-1: #2a78d6;
@@ -69,32 +131,46 @@
     --chart-6: #008300;
     --chart-7: #4a3aa7;
     --chart-8: #e34948;
-    /* 字体变量 → 确定字体，不写 fallback 链：字体加载失败应当暴露出来，
-       而不是被系统字体悄悄顶替成另一种观感（见 /ui〈字体栈与加载〉）。 */
+
+    /* 字体变量 → 确定字体，不写 fallback 链（见 /ui〈字体栈与加载〉） */
     --font-sans: "SF Pro SC";
     --font-mono: "JetBrains Mono";
   }
 
   .dark {
-    --background: 240 10% 3.9%;
-    --foreground: 0 0% 98%;
-    --card: 240 10% 3.9%;
-    --card-foreground: 0 0% 98%;
-    --popover: 240 10% 3.9%;
-    --popover-foreground: 0 0% 98%;
-    --primary: 0 0% 98%;
-    --primary-foreground: 240 5.9% 10%;
-    --secondary: 240 3.7% 15.9%;
-    --secondary-foreground: 0 0% 98%;
-    --muted: 240 3.7% 15.9%;
-    --muted-foreground: 240 5% 64.9%;
-    --accent: 240 3.7% 15.9%;
-    --accent-foreground: 0 0% 98%;
-    --destructive: 0 62.8% 30.6%;
-    --destructive-foreground: 0 0% 98%;
-    --border: 240 3.7% 15.9%;
-    --input: 240 3.7% 15.9%;
-    --ring: 240 4.9% 83.9%;
+    --background: 228 14% 6%;
+    --foreground: 220 22% 96%;
+    --card: 228 12% 9%;
+    --card-foreground: 220 22% 96%;
+    --popover: 228 12% 10%;
+    --popover-foreground: 220 22% 96%;
+    --primary: 210 100% 56%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 228 10% 17%;
+    --secondary-foreground: 220 20% 94%;
+    --muted: 228 10% 15%;
+    --muted-foreground: 226 10% 66%;
+    --accent: 228 10% 20%;
+    --accent-foreground: 220 22% 97%;
+    --destructive: 4 84% 58%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 228 9% 21%;
+    --input: 228 9% 25%;
+    --ring: 210 100% 60%;
+
+    --panel-bg: rgba(28, 30, 38, 0.64);
+    --panel-border: rgba(255, 255, 255, 0.09);
+    --panel-highlight: rgba(255, 255, 255, 0.1);
+    --panel-shadow: 0 30px 70px -34px rgba(0, 0, 0, 0.9), 0 2px 10px rgba(0, 0, 0, 0.4);
+    --inset-bg: rgba(255, 255, 255, 0.045);
+    --inset-border: rgba(255, 255, 255, 0.07);
+    --inset-hover: rgba(255, 255, 255, 0.09);
+    --chrome-bg: rgba(255, 255, 255, 0.06);
+    --chrome-border: rgba(255, 255, 255, 0.09);
+    --chip-bg: rgba(255, 255, 255, 0.06);
+    --chip-border: rgba(255, 255, 255, 0.1);
+    --chip-hover: rgba(255, 255, 255, 0.12);
+
     /* 生成式卡片色板（暗色档，dataviz 校验：暗色表面 #09090b 全 PASS 含对比度） */
     --chart-1: #3987e5;
     --chart-2: #d95926;
@@ -130,14 +206,79 @@
   body {
     @apply bg-background text-foreground;
     font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
     overscroll-behavior: none;
   }
   code, pre, kbd, samp { font-family: var(--font-mono); }
+
+  ::selection {
+    background: hsl(var(--primary) / 0.22);
+  }
+}
+
+/* ---- 材质与外壳 ---- */
+
+/* 极光背景：clear glass 需要有东西可弯折，整页纵深由这层提供 */
+.app-aurora {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(58% 52% at 10% 4%, rgba(99, 102, 241, 0.42), transparent 70%),
+    radial-gradient(48% 46% at 92% 2%, rgba(56, 189, 248, 0.4), transparent 72%),
+    radial-gradient(52% 48% at 78% 96%, rgba(251, 113, 133, 0.3), transparent 70%),
+    radial-gradient(44% 44% at 14% 92%, rgba(45, 212, 191, 0.32), transparent 72%);
+  animation: var(--animate-aurora);
+}
+
+.dark .app-aurora {
+  background:
+    radial-gradient(58% 52% at 10% 4%, rgba(79, 70, 229, 0.42), transparent 70%),
+    radial-gradient(48% 46% at 92% 2%, rgba(14, 116, 190, 0.38), transparent 72%),
+    radial-gradient(52% 48% at 78% 96%, rgba(190, 24, 93, 0.24), transparent 70%),
+    radial-gradient(44% 44% at 14% 92%, rgba(13, 148, 136, 0.26), transparent 72%);
+}
+
+@keyframes aurora-drift {
+  0% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(-2%, 1.5%, 0) scale(1.06); }
+  100% { transform: translate3d(2%, -1%, 0) scale(1.03); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-aurora { animation: none; }
+}
+
+/* 面板：一片磨砂。侧栏 / 内容区 / 右栏 / 对话框都用它，绝不给玻璃控件当容器 */
+.panel {
+  background: var(--panel-bg);
+  border: 1px solid var(--panel-border);
+  box-shadow: var(--panel-shadow), inset 0 1px 0 0 var(--panel-highlight);
+  -webkit-backdrop-filter: blur(32px) saturate(170%);
+  backdrop-filter: blur(32px) saturate(170%);
+}
+
+/* 面板内的次级面：列表行、字段组、卡片内容 */
+.inset-surface {
+  background: var(--inset-bg);
+  border: 1px solid var(--inset-border);
+}
+
+/* 面板内控件：不带 WebGL 玻璃的普通按钮 / 输入，靠材质而非引擎与整体统一 */
+.chrome {
+  background: var(--chrome-bg);
+  border: 1px solid var(--chrome-border);
+  -webkit-backdrop-filter: blur(12px) saturate(150%);
+  backdrop-filter: blur(12px) saturate(150%);
 }
 
 /* Scrollbar */
 ::-webkit-scrollbar {
   width: 6px;
+  height: 6px;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
@@ -160,27 +301,41 @@
 
 /* ---- Momo pink theme (Japanese language easter egg) ---- */
 .theme-momo {
-  --primary: 340 75% 52%;
+  --primary: 340 80% 52%;
   --primary-foreground: 0 0% 100%;
   --accent: 340 75% 95%;
   --accent-foreground: 340 75% 35%;
-  --ring: 340 75% 52%;
+  --ring: 340 80% 52%;
 }
 
 .dark.theme-momo {
-  --primary: 340 75% 65%;
+  --primary: 340 76% 64%;
   --primary-foreground: 0 0% 8%;
   --accent: 340 30% 18%;
-  --accent-foreground: 340 75% 75%;
-  --ring: 340 75% 65%;
+  --accent-foreground: 340 75% 78%;
+  --ring: 340 76% 64%;
 }
 
-/* Suggestion chips — match assistant message bubble style */
+/* 建议 / 追问 chip：贴着面板材质的一层薄玻璃 */
 .suggestion-chip {
-  @apply inline-flex items-center rounded-lg border px-4 py-1 text-xs text-card-foreground
-         transition-colors hover:bg-accent hover:text-accent-foreground cursor-pointer;
-  background-color: hsl(var(--background) / 0.60);
-  backdrop-filter: blur(4px);
+  @apply inline-flex items-center rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer;
+  background: var(--chip-bg);
+  border: 1px solid var(--chip-border);
+  color: hsl(var(--foreground) / 0.82);
+  -webkit-backdrop-filter: blur(10px) saturate(140%);
+  backdrop-filter: blur(10px) saturate(140%);
+}
+.suggestion-chip:hover {
+  background: var(--chip-hover);
+  color: hsl(var(--foreground));
+}
+.suggestion-chip:focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 2px;
+}
+.suggestion-chip:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 /* ---- Sidebar conversation list ---- */
@@ -232,8 +387,7 @@
 }
 
 /* 外发光层：元素自身透明——非 inset 的 box-shadow 只画在边框盒之外，因此这层
-   无论铺多大都不会遮住/染色输入区，只会往四周散出光晕。
-   三层不同半径 + 不同色相叠出 Siri 那种「内核收束、外圈扩散」的彩色辉光。 */
+   无论铺多大都不会遮住/染色输入区，只会往四周散出光晕。 */
 .ai-glow {
   box-shadow:
     0 0 8px 0px rgba(124, 92, 255, 0.60),
@@ -244,13 +398,8 @@
   animation: ai-glow-breathe 6s ease-in-out infinite;
 }
 
-/* 描边层：整块铺 conic-gradient，再用双层 mask 异或掉内容盒，只留下 padding 那一圈。
-   输入框本身是半透明的（bg-background/[.66]），整块盖上去会把输入区染色，mask 正是
-   为了避免这点。 */
+/* 描边层：整块铺 conic-gradient，再用双层 mask 异或掉内容盒，只留下 padding 那一圈。 */
 .ai-aura {
-  /* 兜底：@property 不被支持时（老 WebView）自定义属性不会自动拥有初值，var() 整条
-     失效会连背景一起丢掉。这里给一个普通声明，退化成「不转但仍显色的静态彩虹圈」；
-     支持 @property 时动画优先级更高，会覆盖此值。 */
   --ai-aura-angle: 0deg;
   padding: 2px;
   background: conic-gradient(
@@ -277,31 +426,27 @@
    JS 驱动 background-position-y 实现 0.2x 视差。 */
 .chat-grid-bg {
   background-image:
-    linear-gradient(to right, hsl(var(--border) / 0.60) 1px, transparent 1px),
-    linear-gradient(to bottom, hsl(var(--border) / 0.60) 1px, transparent 1px);
-  background-size: 48px 48px;
+    linear-gradient(to right, hsl(var(--foreground) / 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, hsl(var(--foreground) / 0.045) 1px, transparent 1px);
+  background-size: 40px 40px;
   background-repeat: repeat;
+  -webkit-mask-image: radial-gradient(120% 90% at 50% 0%, #000 30%, transparent 92%);
+  mask-image: radial-gradient(120% 90% at 50% 0%, #000 30%, transparent 92%);
 }
 
 /* ---- 智能体立绘（单聊聊天区上半屏）---- */
-/* 有立绘时消息滚动层从分割线下方开始：高度 = 容器高 − 立绘高（两者都以容器高度为参照，
-   语义一致）。不用 top/margin 的百分比——它们在 CSS 里参照的是包含块**宽度**，
-   会与小屏 min()/calc() 的立绘高度不一致，导致消息区错位到立绘之内。 */
+/* 有立绘时消息滚动层从分割线下方开始：高度 = 容器高 − 立绘高 */
 .standing-chat-layer {
   height: calc(100% - var(--standing-art-h, 0px));
   padding-top: var(--standing-scroll-top, 14px);
 }
 
-/* 立绘层：cover 填充后图片已无非空留白，不再需要柔边遮罩——
-   遮罩会在人物边缘叠出渐隐、并削掉头顶。裁剪由 .standing-art-layer 的 overflow 保证。 */
+/* 立绘层：cover 填充后图片已无非空留白，不再需要柔边遮罩 */
 .standing-art-layer {
   contain: paint;
 }
 
-/* 立绘裁剪层：只显示排版区上部 40%，且在下缘渐隐融入背景。
-   --standing-art-fade-to = 聊天区 40% 线换算到本层坐标的长度（见 ChatPanel）。
-   渐隐终点用长度而非百分比：本层高度与聊天区不同，百分比基准会对不上。
-   用 mask 而非 clip-path：clip-path 是硬切，会在 40% 处留下一条生硬的横线。 */
+/* 立绘裁剪层：只显示排版区上部 40%，且在下缘渐隐融入背景。 */
 .standing-art-clip {
   -webkit-mask-image: linear-gradient(
     to bottom,
@@ -330,8 +475,7 @@
 
 /* ===== PIN 输入标记（登录页数字键盘） ===== */
 
-/* 注册自定义属性供 keyframes 无缝插值——不注册则在 @keyframes 内置为离散跳变，
-   无法实现「渐变回原色」。 */
+/* 注册自定义属性供 keyframes 无缝插值——不注册则在 @keyframes 内置为离散跳变。 */
 @property --pin-dot-color {
   syntax: '<color>';
   initial-value: currentColor;
@@ -356,10 +500,7 @@
   --pin-dot-color: hsl(var(--muted-foreground) / 0.5);
 }
 
-/* 输错：瞬间变红 → 剧烈摇晃 → 渐变回原本颜色。
-   红→灰渐变覆盖整个动画的后 38%，`both` 终点停在「原本底色」不跳回。
-   采用 transform 绝对定位（水平方向）而非 translateX，防止 Flexbox 下相邻圆点被
-   挤出间隙大小的位移。 */
+/* 输错：瞬间变红 → 剧烈摇晃 → 渐变回原本颜色。 */
 @keyframes pin-shake {
   0% {
     --pin-dot-color: hsl(var(--destructive));
@@ -382,5 +523,35 @@
     --pin-dot-color: currentColor;
     --pin-dot-bg: transparent;
     transform: translateX(0);
+  }
+}
+
+@keyframes slide-up {
+  0% { transform: translateY(100%); opacity: 0; }
+  100% { transform: translateY(0); opacity: 1; }
+}
+
+/* ---- 浮层入场：只做「从哪来」的位移与淡入，不叠加缩放 ---- */
+@keyframes overlay-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes dialog-in {
+  from { opacity: 0; transform: translate(-50%, -47%) scale(0.97); }
+  to { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+}
+@keyframes menu-in {
+  from { opacity: 0; transform: translateY(-4px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }

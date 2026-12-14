@@ -37,7 +37,7 @@ export class CardErrorBoundary extends React.Component<Props, State> {
 function CardErrorFallback({ message }: { message: string }) {
   const { t } = useTranslation()
   return (
-    <div className="flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive">
+    <div className="flex items-start gap-2 rounded-2xl inset-surface border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive">
       <AlertTriangle className="h-3.5 w-3.5 mt-0.5 flex-shrink-0" />
       <div className="min-w-0">
         <div>{t('chat.cardRenderFailed')}</div>

@@ -21,8 +21,9 @@ import { Input } from './components/ui/input'
 import { useToast } from './components/ui/toast'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from './components/ui/dialog'
 import { ConversationSearchDialog } from './components/sidebar/ConversationSearchDialog'
-import { PanelLeft, PanelLeftClose, PanelRight, PanelRightClose, Search, X, Check, Eye, EyeOff } from 'lucide-react'
+import { PanelLeft, PanelRight, PanelRightClose, Check, Eye, EyeOff } from 'lucide-react'
 import { WorkspacePanel } from './components/shell/WorkspacePanel'
+import { GlassButton, GlassButtonGroup, GlassButtonGroupItem } from './components/liquid-glass'
 import { AboutDialog } from './components/shell/AboutDialog'
 import { api, getUser, clearSession } from './lib/api'
 import { ensureLocale, errT } from './i18n'
@@ -467,14 +468,6 @@ export function App() {
   const docs = useDocsPanel()
   const memory = useMemoryPanel({ agents })
 
-  /** 主界面上的对话框：任一打开时，顶栏的边栏 / 搜索按钮随之隐去——
-      它们属于主界面，不该浮在对话框遮罩之上。 */
-  const anyDialogOpen =
-    aboutOpen || searchOpen || newWsOpen || deleteWsId !== null ||
-    mergeSourceId !== null || deleteConvId !== null || lawsEditorOpen ||
-    groupDialogOpen || groupManageOpen ||
-    docs.panelOpen || memory.panelOpen || admin.panelOpen
-
   const [changePasswordOpen, setChangePasswordOpen] = useState(false)
   const [changeUsernameOpen, setChangeUsernameOpen] = useState(false)
   const [linkedAccountsOpen, setLinkedAccountsOpen] = useState(false)
@@ -644,225 +637,206 @@ export function App() {
   // the LoginScreen never appears.
   if (!currentUser) {
     if (standAlone === null || standAlone) return null
-    return <LoginScreen onLogin={handleLogin} />
+    return <LoginScreen onLogin={handleLogin} appName={appName} />
   }
 
   // 合并群聊：源会话是否为 QQ 群聊（用于过滤候选列表）
   const mergeSourceIsQq = (chat.conversations.find((c: any) => c.id === mergeSourceId) as any)?.qq_bound === 1
 
+  // 顶栏标题：当前会话名；草稿态回落到应用名（此时画面本身就是「新会话」）
+  const activeConversation = chat.conversations.find((c) => c.id === chat.activeId)
+  const headerTitle = activeConversation?.title || appName
+
   return (
-    <div className="flex h-full overflow-hidden bg-background relative">
-      {/* Sidebar */}
-      {/* 布局宽度由 JS（isMobile）驱动，不用 CSS 媒体查询 —— 钉钉 Android
-          内置内核会整条丢弃响应式规则，导致侧边栏永远展开又收不起来。
-          mobile：绝对定位浮层，translate-x 滑入/滑出；
-          desktop：普通 flex 子项，宽度 288px ↔ 0 切换。 */}
-      <div className={`
-        flex-shrink-0 border-r
-        transition-all duration-300 overflow-hidden
-        ${isMobile
-          ? `absolute inset-y-0 left-0 z-50 w-72 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}`
-          : `relative ${sidebarOpen ? 'w-72' : 'w-0 border-r-0'}`}
-      `}>
-        {/* Sidebar — 文档 / 记忆 / 设置已改为对话框，左栏始终是会话列表 */}
-        <Sidebar
-          conversations={chat.conversations}
-          workspaces={chat.workspaces}
-          activeId={chat.activeId}
-          onSelect={handleSelectConversation}
-          onNew={handleNewChat}
-          onRename={chat.renameConversation}
-          onArchive={handleArchiveConversation}
-          onExport={chat.exportConversation}
-          onNewWorkspace={handleOpenNewWorkspace}
-          onRenameWorkspace={handleRenameWorkspace}
-          onDeleteWorkspace={handleDeleteWorkspace}
-          onMerge={handleMergeConversation}
-          onManageGroupAgents={handleManageGroupAgents}
-          onManageWorldMembers={handleManageGroupAgents}
-          onEditWorldLaws={handleOpenLawsEditor}
-          onContinueOnIm={allowImConversations ? handleContinueOnIm : undefined}
-          currentUser={currentUser}
-          onAbout={() => setAboutOpen(true)}
-          // Stand-alone mode: the fixed 'admin' identity cannot be renamed,
-          // re-PIN'd, OIDC-linked, or logged out — hide those entries.
-          onChangePassword={standAlone ? undefined : handleChangePassword}
-          onChangeUsername={standAlone ? undefined : handleChangeUsername}
-          onManageSecurityKeys={standAlone || !webauthnEnabled ? undefined : handleManageSecurityKeys}
-          onLinkAccount={standAlone ? undefined : handleLinkAccount}
-          onLogout={standAlone ? undefined : handleLogout}
-          language={i18n.language}
-          onLanguageChange={handleLanguageChange}
-          theme={theme}
-          onThemeChange={setTheme}
-          onAdminSettings={isAdminUser ? admin.open : undefined}
-          onDocs={docs.open}
-          onMemory={memory.open}
-          standAlone={standAlone === true}
-          unreadCounts={chat.unreadCounts}
-        />
-      </div>
+    <div className="relative h-full overflow-hidden bg-background">
+      {/* 极光底：clear glass 需要有可弯折的纵深，整页的空间感由这一层提供 */}
+      <div className="app-aurora" aria-hidden="true" />
 
-      {/* 左栏控制：浮动在左上角（Grok 式），不随侧栏收起而移动；对话框打开时整体隐去 */}
-      <div
-        className={`absolute left-3 top-0 z-[60] flex items-center gap-1 transition-opacity ${anyDialogOpen ? 'opacity-0 pointer-events-none' : ''}`}
-        style={{ height: '60px' }}
-      >
-        <Button
-          variant="ghost"
-          size="icon"
-          className="h-8 w-8 text-muted-foreground hover:text-foreground hover:bg-accent/50"
-          onClick={() => {
-            const next = !sidebarOpen
-            setSidebarOpen(next)
-            // 左右栏互斥仅限移动端浮层；桌面端两者可同时展开
-            if (next && isMobile) setArtifactsOpen(false)
-          }}
-          title={t('sidebar.toggle')}
-        >
-          {sidebarOpen ? <PanelLeftClose className="h-4 w-4" /> : <PanelLeft className="h-4 w-4" />}
-        </Button>
-        {/* 搜索：仅在左侧边栏展开时出现，贴边栏控制右侧 */}
-        {sidebarOpen && (
-          <Button
-            variant="ghost"
-            size="icon"
-            className="h-8 w-8 text-muted-foreground hover:text-foreground hover:bg-accent/50"
-            onClick={handleOpenSearch}
-            title={t('sidebar.searchConversations')}
-          >
-            <Search className="h-4 w-4" />
-          </Button>
-        )}
-      </div>
-
-      {/* 右栏控制：与左栏同层、固定于视口右上角——右栏展开时按钮不随内容区让位 */}
-      <div
-        className={`absolute right-3 top-0 z-[60] flex items-center gap-1 transition-opacity ${anyDialogOpen ? 'opacity-0 pointer-events-none' : ''}`}
-        style={{ height: '60px' }}
-      >
-        <Button
-          variant="ghost"
-          size="icon"
-          className="h-8 w-8 text-muted-foreground hover:text-foreground hover:bg-accent/50"
-          onClick={() => {
-            const next = !artifactsOpen
-            setArtifactsOpen(next)
-            if (next && isMobile) setSidebarOpen(false)
-          }}
-          title={artifactsOpen ? t('artifacts.hide') : t('artifacts.show')}
-        >
-          {artifactsOpen ? <PanelRightClose className="h-4 w-4" /> : <PanelRight className="h-4 w-4" />}
-        </Button>
-      </div>
-
-      {/* Mobile backdrop（同样由 JS 驱动，避免媒体查询失效） */}
-      {isMobile && sidebarOpen && (
-        <div
-          className="absolute inset-0 bg-black/50 z-40"
-          onClick={() => setSidebarOpen(false)}
-        />
-      )}
-
-      {/* Main area — 聊天常驻；文档 / 记忆 / 设置均以对话框浮于其上 */}
-      <div className="flex-1 flex flex-col min-w-0 relative">
-        {/* Top bar — gradient background, bottom aligned with sidebar top-bar */}
-        {/* 聊天区顶部的渐隐遮罩（纯视觉，点击穿透） */}
-        <div
-          className={`absolute inset-x-0 top-0 z-30 pointer-events-none [&>button]:pointer-events-auto transition-opacity ${anyDialogOpen ? 'opacity-0' : ''}`}
-          style={{ height: '60px', background: 'linear-gradient(to bottom, hsl(var(--background)), transparent)' }}
-        >
-          {(chat.messages.length > 0 || chat.viewLoading) && (
-            <Button
-              variant="ghost"
-              size="icon"
-              // 右栏收起时让位给右上角的右栏控制按钮；展开时紧贴内容区右缘
-              className={`absolute top-3.5 h-8 w-8 text-muted-foreground hover:text-foreground hover:bg-accent/50 ${artifactsOpen ? 'right-3' : 'right-12'}`}
-              onClick={() => {
-                const newVerbose = !verbose
-                setVerbose(newVerbose)
-                if (typeof window !== 'undefined') {
-                  localStorage.setItem('momoi_verbose', String(newVerbose))
-                }
-              }}
-              title={verbose ? t('chat.hideThinking') : t('chat.showThinking')}
-            >
-              {verbose ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
-            </Button>
-          )}
+      {/* 外壳：桌面留呼吸位、面板之间留缝；移动端满幅。每栏各自滚动，外壳不滚。 */}
+      <div className={`relative z-10 flex h-full ${isMobile ? '' : 'gap-2.5 p-2.5'}`}>
+        {/* 左栏 · 会话 */}
+        {/* 宽度由 JS（isMobile）驱动，不用 CSS 媒体查询 —— 钉钉 Android
+            内置内核会整条丢弃响应式规则，导致侧边栏永远展开又收不起来。
+            mobile：绝对定位浮层，translate-x 滑入/滑出；
+            desktop：普通 flex 子项，宽度 288px ↔ 0 切换。 */}
+        <div className={`
+          shrink-0 overflow-hidden
+          transition-[width,transform] duration-300 ease-out
+          ${isMobile
+            ? `absolute inset-y-0 left-0 z-50 w-72 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}`
+            : `relative ${sidebarOpen ? 'w-72' : 'w-0'}`}
+        `}>
+          <div className={`panel h-full overflow-hidden ${isMobile ? 'rounded-r-panel rounded-l-none' : 'rounded-panel'}`}>
+            <Sidebar
+              conversations={chat.conversations}
+              workspaces={chat.workspaces}
+              activeId={chat.activeId}
+              onSelect={handleSelectConversation}
+              onNew={handleNewChat}
+              onRename={chat.renameConversation}
+              onArchive={handleArchiveConversation}
+              onExport={chat.exportConversation}
+              onNewWorkspace={handleOpenNewWorkspace}
+              onRenameWorkspace={handleRenameWorkspace}
+              onDeleteWorkspace={handleDeleteWorkspace}
+              onMerge={handleMergeConversation}
+              onManageGroupAgents={handleManageGroupAgents}
+              onManageWorldMembers={handleManageGroupAgents}
+              onEditWorldLaws={handleOpenLawsEditor}
+              onContinueOnIm={allowImConversations ? handleContinueOnIm : undefined}
+              currentUser={currentUser}
+              appName={appName}
+              onToggleSidebar={() => setSidebarOpen(false)}
+              onOpenSearch={handleOpenSearch}
+              onAbout={() => setAboutOpen(true)}
+              // Stand-alone mode: the fixed 'admin' identity cannot be renamed,
+              // re-PIN'd, OIDC-linked, or logged out — hide those entries.
+              onChangePassword={standAlone ? undefined : handleChangePassword}
+              onChangeUsername={standAlone ? undefined : handleChangeUsername}
+              onManageSecurityKeys={standAlone || !webauthnEnabled ? undefined : handleManageSecurityKeys}
+              onLinkAccount={standAlone ? undefined : handleLinkAccount}
+              onLogout={standAlone ? undefined : handleLogout}
+              language={i18n.language}
+              onLanguageChange={handleLanguageChange}
+              theme={theme}
+              onThemeChange={setTheme}
+              onAdminSettings={isAdminUser ? admin.open : undefined}
+              onDocs={docs.open}
+              onMemory={memory.open}
+              standAlone={standAlone === true}
+              unreadCounts={chat.unreadCounts}
+            />
+          </div>
         </div>
-        {/* Chat area */}
-        <ChatPanel
-          messages={chat.messages}
-          loading={chat.loading}
-          viewLoading={chat.viewLoading}
-          onSend={chat.sendMessage}
-          onCancel={chat.cancel}
-          onNewWorkflow={() => setGroupDialogOpen(true)}
-          workflowConfigured={workflowConfigured}
-          onEditMessage={(index, content) =>
-            chat.editMessage(
-              index,
-              content,
-              chat.isGroupMode ? chat.groupAgents.map((a: { id: string }) => a.id) : undefined,
-            )}
-          onForceRetry={chat.forceComplianceRetry}
-          onForceRetryGroup={chat.forceComplianceRetryGroup}
-          backgroundImage={backgroundImage}
-          isMobile={isMobile}
-          supportAttachments={supportAttachments}
-          supportInfiniteMode={supportInfiniteMode}
-          verbose={verbose}
-          agents={agents}
-          agentsLoading={agentsLoading}
-          selectedAgentId={selectedAgentId}
-          activeAgentId={activeAgentId}
-          onAgentChange={setSelectedAgentId}
-          isGroup={chat.isGroupMode}
-          isQqGroup={chat.isQqGroup}
-          isWorld={chat.isWorldMode}
-          groupAgents={chat.groupAgents}
-          onSendGroup={chat.sendGroupMessage}
-          infiniteMode={infiniteMode}
-          onInfiniteModeChange={handleInfiniteModeChange}
-          workspaces={chat.workspaces}
-          newChatWorkspaceId={chat.newChatWorkspaceId}
-          onNewChatWorkspaceChange={chat.setNewChatWorkspace}
-          stats={activeStats}
-          contextWindow={contextWindow}
-          conversationWorkspaceName={conversationWorkspaceName ?? undefined}
-          pendingQuestion={chat.pendingQuestion}
-          onSendAnswer={(answer, selectedOptions) => chat.sendAnswer(chat.pendingQuestion?.question_id || '', answer, selectedOptions)}
-          onSkipAnswer={() => chat.sendAnswer(chat.pendingQuestion?.question_id || '', '', [])}
-          recommendedQuestions={recommendedQuestions}
-          followupQuestions={followupQuestions}
-          conversationId={chat.activeId}
-          onEnsureConversation={ensureConversation}
-        />
-      </div>
 
-      {/* 右栏 · 当前工作区产物（移动端浮层，桌面端为 flex 子项） */}
-      <div className={`
-        flex-shrink-0 border-l bg-card
-        transition-all duration-300 overflow-hidden
-        ${isMobile
-          ? `absolute inset-y-0 right-0 z-50 w-72 ${artifactsOpen ? 'translate-x-0' : 'translate-x-full'}`
-          : `relative ${artifactsOpen ? 'w-72' : 'w-0 border-l-0'}`}
-      `}>
-        {/* key 让每次展开/切换会话都重新挂载：面板内无刷新按钮，靠重挂载拉新 */}
-        {artifactsOpen && (
-          <WorkspacePanel
-            key={`${artifactsOpen}-${conversationWorkspaceId ?? chat.activeId ?? ''}`}
-            workspaceId={conversationWorkspaceId}
-            workspaceName={conversationWorkspaceName}
-            activeConversationId={chat.activeId}
+        {/* Mobile backdrop：与面板同一层叠上下文（面板 z-50 在其上），
+            否则浮层遮罩会盖住侧栏自身的玻璃。 */}
+        {isMobile && (sidebarOpen || artifactsOpen) && (
+          <div
+            className="absolute inset-0 z-30 bg-[rgba(8,12,22,0.42)] backdrop-blur-[2px]"
+            onClick={() => { setSidebarOpen(false); setArtifactsOpen(false) }}
           />
         )}
-      </div>
+        {/* 主区 · 聊天常驻；文档 / 记忆 / 设置均以对话框浮于其上 */}
+        <div className="relative flex min-w-0 flex-1 flex-col">
+          <div className={`panel relative flex min-h-0 flex-1 flex-col overflow-hidden ${isMobile ? 'rounded-none' : 'rounded-panel'}`}>
+            {/* 顶栏：左端「你在哪」，右端全局能力。中间不放空占位。
+                边栏收起时，重开按钮就落在这里——它属于主区，不浮在面板之上。 */}
+            <header className="relative z-30 flex h-[60px] shrink-0 items-center gap-2.5 px-3">
+              {!sidebarOpen && (
+                <GlassButton
+                  size="md"
+                  aria-label={t('sidebar.toggle')}
+                  className="w-10 !px-0"
+                  icon={<PanelLeft className="h-4 w-4" />}
+                  onClick={() => {
+                    setSidebarOpen(true)
+                    if (isMobile) setArtifactsOpen(false)
+                  }}
+                />
+              )}
+              <h1 className="min-w-0 flex-1 truncate text-sm font-semibold tracking-[-0.01em]">
+                {headerTitle}
+              </h1>
+              <GlassButtonGroup aria-label={appName} className="bg-white/75 dark:bg-white/10">
+                {(chat.messages.length > 0 || chat.viewLoading) && (
+                  <GlassButtonGroupItem
+                    aria-label={verbose ? t('chat.hideThinking') : t('chat.showThinking')}
+                    onClick={() => {
+                      const newVerbose = !verbose
+                      setVerbose(newVerbose)
+                      if (typeof window !== 'undefined') {
+                        localStorage.setItem('momoi_verbose', String(newVerbose))
+                      }
+                    }}
+                  >
+                    {verbose ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
+                  </GlassButtonGroupItem>
+                )}
+                <GlassButtonGroupItem
+                  aria-label={artifactsOpen ? t('artifacts.hide') : t('artifacts.show')}
+                  onClick={() => {
+                    const next = !artifactsOpen
+                    setArtifactsOpen(next)
+                    if (next && isMobile) setSidebarOpen(false)
+                  }}
+                >
+                  {artifactsOpen ? <PanelRightClose className="h-4 w-4" /> : <PanelRight className="h-4 w-4" />}
+                </GlassButtonGroupItem>
+              </GlassButtonGroup>
+            </header>
 
-      {isMobile && artifactsOpen && (
-        <div className="absolute inset-0 bg-black/50 z-40" onClick={() => setArtifactsOpen(false)} />
-      )}
+            <ChatPanel
+              messages={chat.messages}
+              loading={chat.loading}
+              viewLoading={chat.viewLoading}
+              onSend={chat.sendMessage}
+              onCancel={chat.cancel}
+              onNewWorkflow={() => setGroupDialogOpen(true)}
+              workflowConfigured={workflowConfigured}
+              onEditMessage={(index, content) =>
+                chat.editMessage(
+                  index,
+                  content,
+                  chat.isGroupMode ? chat.groupAgents.map((a: { id: string }) => a.id) : undefined,
+                )}
+              onForceRetry={chat.forceComplianceRetry}
+              onForceRetryGroup={chat.forceComplianceRetryGroup}
+              backgroundImage={backgroundImage}
+              isMobile={isMobile}
+              supportAttachments={supportAttachments}
+              supportInfiniteMode={supportInfiniteMode}
+              verbose={verbose}
+              agents={agents}
+              agentsLoading={agentsLoading}
+              selectedAgentId={selectedAgentId}
+              activeAgentId={activeAgentId}
+              onAgentChange={setSelectedAgentId}
+              isGroup={chat.isGroupMode}
+              isQqGroup={chat.isQqGroup}
+              isWorld={chat.isWorldMode}
+              groupAgents={chat.groupAgents}
+              onSendGroup={chat.sendGroupMessage}
+              infiniteMode={infiniteMode}
+              onInfiniteModeChange={handleInfiniteModeChange}
+              workspaces={chat.workspaces}
+              newChatWorkspaceId={chat.newChatWorkspaceId}
+              onNewChatWorkspaceChange={chat.setNewChatWorkspace}
+              stats={activeStats}
+              contextWindow={contextWindow}
+              conversationWorkspaceName={conversationWorkspaceName ?? undefined}
+              pendingQuestion={chat.pendingQuestion}
+              onSendAnswer={(answer, selectedOptions) => chat.sendAnswer(chat.pendingQuestion?.question_id || '', answer, selectedOptions)}
+              onSkipAnswer={() => chat.sendAnswer(chat.pendingQuestion?.question_id || '', '', [])}
+              recommendedQuestions={recommendedQuestions}
+              followupQuestions={followupQuestions}
+              conversationId={chat.activeId}
+              onEnsureConversation={ensureConversation}
+            />
+          </div>
+        </div>
+
+        {/* 右栏 · 当前工作区产物（移动端浮层，桌面端为 flex 子项） */}
+        <div className={`
+          shrink-0 overflow-hidden
+          transition-[width,transform] duration-300 ease-out
+          ${isMobile
+            ? `absolute inset-y-0 right-0 z-50 w-72 ${artifactsOpen ? 'translate-x-0' : 'translate-x-full'}`
+            : `relative ${artifactsOpen ? 'w-72' : 'w-0'}`}
+        `}>
+          <div className={`panel h-full overflow-hidden ${isMobile ? 'rounded-l-panel rounded-r-none' : 'rounded-panel'}`}>
+            {/* key 让每次展开/切换会话都重新挂载：面板内无刷新按钮，靠重挂载拉新 */}
+            {artifactsOpen && (
+              <WorkspacePanel
+                key={`${artifactsOpen}-${conversationWorkspaceId ?? chat.activeId ?? ''}`}
+                workspaceId={conversationWorkspaceId}
+                workspaceName={conversationWorkspaceName}
+                activeConversationId={chat.activeId}
+              />
+            )}
+          </div>
+        </div>
+      </div>
 
       {/* 文档 / 记忆 / 设置：带 tab 的对话框，不跳路由 */}
       {docs.dialog}
@@ -961,93 +935,90 @@ export function App() {
       />
 
       {/* Group Member Management Dialog (same UI as new group agent selection) */}
-      {groupManageOpen && groupManageConvId && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-          <div className="bg-card rounded-xl border shadow-lg p-6 w-full max-w-sm mx-4">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-lg font-semibold">
-                {(() => {
-                  const conv = chat.conversations.find(c => c.id === groupManageConvId)
-                  return conv?.type === 'world' ? t('sidebar.worldMembers') : t('sidebar.groupMembers')
-                })()}
-              </h3>
-              <button onClick={() => { setGroupManageOpen(false); setGroupManageConvId(null); setSelectedGroupAgents([]) }} className="hover:bg-muted rounded-md p-1">
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <p className="text-sm text-muted-foreground mb-4">
-              {(() => {
-                const conv = chat.conversations.find(c => c.id === groupManageConvId)
-                return conv?.type === 'world' ? t('sidebar.worldMembersHint') : t('chat.minAgentsRequired')
-              })()}
-            </p>
-            <div className="space-y-2 mb-6 max-h-[60vh] overflow-y-auto">
-              {agents.map((agent) => {
-                const isSelected = selectedGroupAgents.includes(agent.id)
-                return (
-                  <button
-                    key={agent.id}
-                    onClick={() => {
-                      setSelectedGroupAgents((prev) =>
-                        isSelected ? prev.filter((id) => id !== agent.id) : [...prev, agent.id],
-                      )
-                    }}
-                    className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg border transition-colors ${
-                      isSelected ? 'border-primary bg-primary/5' : 'border-border hover:bg-muted/50'
-                    }`}
-                  >
-                    {agent.avatar ? (
-                      <img src={agent.avatar} alt={agent.name} className="w-8 h-8 rounded-full object-cover" />
-                    ) : (
-                      <div className="w-8 h-8 rounded-full bg-muted flex items-center justify-center text-sm font-medium">
-                        {agent.name.charAt(0)}
-                      </div>
-                    )}
-                    <span className="flex-1 text-left text-sm font-medium">{agent.name}</span>
-                    {isSelected && <Check className="h-4 w-4 text-primary" />}
-                  </button>
-                )
-              })}
-            </div>
-            <div className="flex gap-2">
-              <Button
-                variant="outline"
-                className="flex-1"
-                onClick={() => { setGroupManageOpen(false); setGroupManageConvId(null); setSelectedGroupAgents([]) }}
-              >
-                {t('common.cancel')}
-              </Button>
-              <Button
-                className="flex-1"
-                disabled={(() => {
-                  const conv = chat.conversations.find(c => c.id === groupManageConvId)
-                  const min = conv?.type === 'world' ? 1 : 2
-                  return selectedGroupAgents.length < min
-                })()}
-                onClick={async () => {
-                  const conv = chat.conversations.find(c => c.id === groupManageConvId)
-                  const min = conv?.type === 'world' ? 1 : 2
-                  if (selectedGroupAgents.length < min) return
-                  const currentIds = chat.groupAgents.map((a: { id: string }) => a.id)
-                  const toAdd = selectedGroupAgents.filter((id) => !currentIds.includes(id))
-                  const toRemove = currentIds.filter((id: string) => !selectedGroupAgents.includes(id))
-                  // Batch add/remove
-                  for (const id of toAdd) await chat.addAgentToGroup(id)
-                  for (const id of toRemove) await chat.removeAgentFromGroup(id)
-                  // Re-fetch authoritative agent list from server so the @mention
-                  // popup and sidebar counts immediately reflect the change
-                  await chat.refreshGroupAgents()
-                  setGroupManageOpen(false)
-                  setGroupManageConvId(null)
-                  setSelectedGroupAgents([])
-                }}
-              >
-                {t('common.confirm')}
-              </Button>
-            </div>
+      <Dialog open={groupManageOpen} onOpenChange={(open) => {
+        if (!open) { setGroupManageOpen(false); setGroupManageConvId(null); setSelectedGroupAgents([]) }
+      }}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>
+              {chat.conversations.find(c => c.id === groupManageConvId)?.type === 'world'
+                ? t('sidebar.worldMembers')
+                : t('sidebar.groupMembers')}
+            </DialogTitle>
+            <DialogDescription>
+              {chat.conversations.find(c => c.id === groupManageConvId)?.type === 'world'
+                ? t('sidebar.worldMembersHint')
+                : t('chat.minAgentsRequired')}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="max-h-[52vh] space-y-1.5 overflow-y-auto">
+            {agents.map((agent) => {
+              const isSelected = selectedGroupAgents.includes(agent.id)
+              return (
+                <button
+                  key={agent.id}
+                  type="button"
+                  aria-pressed={isSelected}
+                  onClick={() => {
+                    setSelectedGroupAgents((prev) =>
+                      isSelected ? prev.filter((id) => id !== agent.id) : [...prev, agent.id],
+                    )
+                  }}
+                  className={`flex w-full items-center gap-3 rounded-2xl border px-3 py-2.5 text-left transition-colors ${
+                    isSelected
+                      ? 'border-primary/45 bg-primary/10'
+                      : 'inset-surface hover:bg-(--inset-hover)'
+                  }`}
+                >
+                  {agent.avatar ? (
+                    <img src={agent.avatar} alt="" className="h-8 w-8 rounded-full object-cover" />
+                  ) : (
+                    <span className="flex h-8 w-8 items-center justify-center rounded-full bg-foreground/10 text-xs font-semibold">
+                      {agent.name.charAt(0)}
+                    </span>
+                  )}
+                  <span className="flex-1 truncate text-sm font-medium">{agent.name}</span>
+                  {isSelected && <Check className="h-4 w-4 shrink-0 text-primary" />}
+                </button>
+              )
+            })}
           </div>
-        </div>
-      )}
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => { setGroupManageOpen(false); setGroupManageConvId(null); setSelectedGroupAgents([]) }}
+            >
+              {t('common.cancel')}
+            </Button>
+            <Button
+              disabled={(() => {
+                const conv = chat.conversations.find(c => c.id === groupManageConvId)
+                const min = conv?.type === 'world' ? 1 : 2
+                return selectedGroupAgents.length < min
+              })()}
+              onClick={async () => {
+                const conv = chat.conversations.find(c => c.id === groupManageConvId)
+                const min = conv?.type === 'world' ? 1 : 2
+                if (selectedGroupAgents.length < min) return
+                const currentIds = chat.groupAgents.map((a: { id: string }) => a.id)
+                const toAdd = selectedGroupAgents.filter((id) => !currentIds.includes(id))
+                const toRemove = currentIds.filter((id: string) => !selectedGroupAgents.includes(id))
+                // Batch add/remove
+                for (const id of toAdd) await chat.addAgentToGroup(id)
+                for (const id of toRemove) await chat.removeAgentFromGroup(id)
+                // Re-fetch authoritative agent list from server so the @mention
+                // popup and sidebar counts immediately reflect the change
+                await chat.refreshGroupAgents()
+                setGroupManageOpen(false)
+                setGroupManageConvId(null)
+                setSelectedGroupAgents([])
+              }}
+            >
+              {t('common.confirm')}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Archive conversation confirmation dialog（归档 = 软删除，数据保留） */}
       <Dialog open={!!deleteConvId} onOpenChange={(open) => { if (!open) { setDeleteConvId(null); setDeleteConvTitle('') } }}>
@@ -1137,23 +1108,23 @@ export function App() {
               .map((c: any) => (
                 <label
                   key={c.id}
-                  className="flex items-center gap-2 rounded-sm px-2 py-1.5 text-sm hover:bg-accent/60 cursor-pointer"
+                  className="flex cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm transition-colors hover:bg-(--inset-hover)"
                 >
                   <input
                     type="checkbox"
-                    className="h-3.5 w-3.5"
+                    className="h-4 w-4 rounded accent-primary"
                     checked={mergeSelectedIds.includes(c.id)}
                     onChange={() => toggleMergeSelect(c.id)}
                   />
                   <span className="flex-1 truncate">{c.title}</span>
                   {c.agent_count != null && (
-                    <span className="text-xs text-muted-foreground">({c.agent_count + 1})</span>
+                    <span className="text-xs tabular-nums text-muted-foreground">({c.agent_count + 1})</span>
                   )}
                 </label>
               ))
             }
             {chat.conversations.filter((c: any) => c.type === 'group' && c.id !== mergeSourceId && (c.qq_bound === 1 ? mergeSourceIsQq : !mergeSourceIsQq)).length === 0 && (
-              <p className="text-sm text-muted-foreground py-2 text-center">
+              <p className="py-3 text-center text-sm text-muted-foreground">
                 {t('sidebar.mergeNoTargets')}
               </p>
             )}

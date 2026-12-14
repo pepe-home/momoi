@@ -74,7 +74,7 @@ export function LinkedAccountsDialog({ open, onOpenChange }: LinkedAccountsDialo
               <p className="text-sm text-muted-foreground">{t('linkedAccounts.noBindings')}</p>
             ) : (
               bindings.map((b) => (
-                <div key={b.id} className="flex items-center justify-between rounded-md border px-3 py-2">
+                <div key={b.id} className="flex items-center justify-between rounded-2xl inset-surface px-3 py-2">
                   <div>
                     <span className="text-sm font-medium">{getProviderName(b.provider_id)}</span>
                     <p className="text-xs text-muted-foreground">

@@ -137,7 +137,7 @@ export function AppBlockCard({ props, cardTitle }: CardComponentProps) {
       sandbox="allow-scripts"
       srcDoc={srcDoc}
       style={{ height }}
-      className="w-full rounded-md border border-border/60"
+      className="w-full rounded-2xl inset-surface border-border/60"
     />
   )
 }

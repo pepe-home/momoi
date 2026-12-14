@@ -54,13 +54,13 @@ export function ImBindDialog({ open, onOpenChange, convId, agentId }: ImBindDial
         {channel === 'select' && (
           <div className="flex flex-col gap-2 py-2">
             <button
-              className="flex items-center rounded-lg border px-4 py-3 text-left font-medium transition-colors hover:bg-accent/60"
+              className="flex items-center rounded-2xl inset-surface px-4 py-3 text-left font-medium transition-colors hover:bg-(--inset-hover)"
               onClick={() => setChannel('wechat')}
             >
               {t('imBind.wechat')}
             </button>
             <button
-              className="flex items-center rounded-lg border px-4 py-3 text-left font-medium transition-colors hover:bg-accent/60"
+              className="flex items-center rounded-2xl inset-surface px-4 py-3 text-left font-medium transition-colors hover:bg-(--inset-hover)"
               onClick={() => setChannel('qq')}
             >
               {t('imBind.qq')}

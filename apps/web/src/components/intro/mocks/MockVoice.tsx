@@ -18,7 +18,7 @@ export function MockVoice() {
       {/* Agent bubble */}
       <div className="self-start flex items-start gap-1.5 w-full">
         <span className="h-4 w-4 rounded-full bg-primary shrink-0 mt-0.5" />
-        <div className="flex-1 rounded-lg rounded-bl-sm bg-muted px-2 py-1.5">
+        <div className="flex-1 rounded-lg rounded-bl-sm bg-foreground/[0.06] px-2 py-1.5">
           <span className="block text-[8px] leading-none text-muted-foreground mb-1">{t('intro.mock.agentA')}</span>
           <span className="block h-1.5 w-full rounded bg-muted-foreground/40" />
           <span className="block h-1.5 w-2/3 rounded bg-muted-foreground/30 mt-1" />

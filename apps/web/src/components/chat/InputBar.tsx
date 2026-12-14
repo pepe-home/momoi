@@ -7,6 +7,7 @@ import { ArrowUp, Check, Folder, GitMerge, Infinity, Loader2, Paperclip, Plus, S
 import { createPortal } from 'react-dom'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogDescription } from '../ui/dialog'
 import { Button } from '../ui/button'
+import { GlassButton } from '../liquid-glass'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -377,15 +378,17 @@ export const InputBar = memo(function InputBar({ onSend, disabled, infiniteMode,
     setAttachments((prev) => prev.filter((_, i) => i !== index))
   }
 
+  const placeholder = noAgents ? t('settings.agentRequired') : isWorld ? t('chat.worldChangePlaceholder') : t('chat.inputPlaceholder')
+
   return (
-    <div ref={containerRef} className={`max-w-3xl mx-auto w-full px-4 ${!collapsed && conversationId != null && stats ? 'pb-1' : 'pb-4'}`}>
+    <div ref={containerRef} className={`mx-auto w-full max-w-3xl px-4 pt-2 ${!collapsed && conversationId != null && stats ? 'pb-1' : 'pb-4'}`}>
       {/* 生成中（模型思考/回复）：给输入框套一层 Siri 式彩色光环——外层辉光 + 内层描边。
           两层常驻 DOM、只靠 opacity 过渡淡入淡出（条件渲染是卸载，做不出退场过渡；
           不叠加 scale，否则 box-shadow 的几何会被一起缩放，辉光看着在放大缩小）；
           动画由 .ai-active 门控（见 globals.css）。盒子的 overflow-hidden 会把子元素的外
           发光裁掉，所以光环必须住在盒子外层；盒子自身一行未改，避免重排。 */}
       <div className={`relative ${disabled ? 'ai-active' : ''}`}>
-      <div className={`rounded-xl border bg-background/60 backdrop-blur-sm overflow-hidden`}>
+      <div className={`inset-surface overflow-hidden rounded-[24px] shadow-[0_18px_44px_-30px_rgba(20,34,64,0.85)] backdrop-blur-xl`}>
       {/* Collapsed row: single truncated line（稳态展开时 invisible，动画期间保持可见参与交叉过渡） */}
       <div
         ref={collapsedRowRef}
@@ -395,17 +398,13 @@ export const InputBar = memo(function InputBar({ onSend, disabled, infiniteMode,
       >
         <button
           onClick={onExpand}
-          className="w-full text-left text-sm text-muted-foreground truncate leading-relaxed px-4 py-3 bg-transparent focus:outline-none cursor-text"
+          className="w-full cursor-text truncate bg-transparent px-4 py-3 text-left text-sm leading-relaxed text-muted-foreground focus:outline-none"
           tabIndex={collapsed ? 0 : -1}
-              title={text || (noAgents ? t('settings.agentRequired') : isWorld ? t('chat.worldChangePlaceholder') : t('chat.inputPlaceholder'))}
-            >
-              {text || (
-                <span className="text-muted-foreground/60">
-                  {noAgents ? t('settings.agentRequired') : isWorld ? t('chat.worldChangePlaceholder') : t('chat.inputPlaceholder')}
-                </span>
-              )}
-            </button>
-          </div>
+          title={text || placeholder}
+        >
+          {text || <span className="text-muted-foreground/60">{placeholder}</span>}
+        </button>
+      </div>
 
       {/* Expanded content row（稳态收缩时 invisible；展开过渡结束回 auto） */}
       <div
@@ -415,15 +414,19 @@ export const InputBar = memo(function InputBar({ onSend, disabled, infiniteMode,
         aria-hidden={collapsed}
         onTransitionEnd={handleRowTransitionEnd}
       >
-        <div className="px-4 py-3">
+        <div className="px-3.5 py-3">
             {/* Attachment chips */}
             {attachments.length > 0 && (
-              <div className="flex flex-wrap gap-2 mb-3">
+              <div className="mb-2.5 flex flex-wrap gap-2">
                 {attachments.map((att, idx) => (
-                  <div key={idx} className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-muted text-xs max-w-[200px]">
-                    <Paperclip className="h-3 w-3 flex-shrink-0" />
+                  <div key={idx} className="chrome inline-flex max-w-[220px] items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px]">
+                    <Paperclip className="h-3 w-3 flex-shrink-0 text-muted-foreground" />
                     <span className="truncate">{att.name}</span>
-                    <button onClick={() => removeAttachment(idx)} className="ml-0.5 hover:text-destructive flex-shrink-0">
+                    <button
+                      onClick={() => removeAttachment(idx)}
+                      aria-label={`${t('common.close')}: ${att.name}`}
+                      className="-mr-0.5 flex-shrink-0 rounded-full p-0.5 text-muted-foreground transition-colors hover:text-destructive"
+                    >
                       <X className="h-3 w-3" />
                     </button>
                   </div>
@@ -432,9 +435,9 @@ export const InputBar = memo(function InputBar({ onSend, disabled, infiniteMode,
             )}
 
             {uploadError && (
-              <div className="flex items-start gap-2 mb-2 px-2 py-2 rounded-md bg-destructive/10 text-destructive text-xs">
+              <div className="mb-2 flex items-start gap-2 rounded-xl bg-destructive/10 px-2.5 py-2 text-[11px] text-destructive">
                 <span className="flex-1 break-words">{t('chat.uploadFailed', { message: uploadError })}</span>
-                <button onClick={() => setUploadError('')} className="hover:text-destructive/70 flex-shrink-0 mt-0.5">
+                <button onClick={() => setUploadError('')} className="mt-0.5 flex-shrink-0 hover:opacity-70">
                   <X className="h-3 w-3" />
                 </button>
               </div>
@@ -446,21 +449,21 @@ export const InputBar = memo(function InputBar({ onSend, disabled, infiniteMode,
               onChange={handleChange}
               onKeyDown={handleKeyDown}
               onInput={handleInput}
-              placeholder={noAgents ? t('settings.agentRequired') : isWorld ? t('chat.worldChangePlaceholder') : t('chat.inputPlaceholder')}
+              placeholder={placeholder}
               disabled={isInputDisabled}
               rows={3}
-              className="block w-full min-w-0 max-w-full resize-none overflow-x-hidden overflow-y-auto break-words bg-transparent text-sm focus:outline-none disabled:opacity-50 max-h-[200px] leading-relaxed py-1"
+              className="block max-h-[200px] w-full min-w-0 max-w-full resize-none overflow-x-hidden overflow-y-auto break-words bg-transparent py-1 text-sm leading-relaxed placeholder:text-muted-foreground/70 focus:outline-none disabled:opacity-50"
             />
             {/* 底部操作条：左「+」收纳附件 / 分组 / 无限演算，右发送或停止。
                 分组与无限演算是开关项，选择后菜单保持打开，避免「点一下菜单就消失」。 */}
-            <div className="flex items-center justify-between pt-2">
-              <div className="flex items-center gap-2 min-w-0">
+            <div className="flex items-center justify-between pt-1.5">
+              <div className="flex min-w-0 items-center gap-2">
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <button
                       type="button"
                       disabled={isInputDisabled}
-                      className="inline-flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50 disabled:cursor-not-allowed data-[state=open]:bg-muted data-[state=open]:text-foreground"
+                      className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-border/60 bg-foreground/[0.04] text-muted-foreground transition-colors hover:bg-foreground/[0.08] hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 data-[state=open]:bg-foreground/[0.08] data-[state=open]:text-foreground"
                       aria-label={t('chat.moreActions')}
                       title={t('chat.moreActions')}
                     >
@@ -470,7 +473,7 @@ export const InputBar = memo(function InputBar({ onSend, disabled, infiniteMode,
                   <DropdownMenuContent align="start" side="top" className="w-60 text-sm">
                     {supportAttachments !== false && (
                       <DropdownMenuItem
-                        className="gap-2 py-2 text-sm"
+                        className="gap-2 py-2"
                         disabled={isInputDisabled || uploading}
                         onSelect={() => fileInputRef.current?.click()}
                       >
@@ -483,17 +486,17 @@ export const InputBar = memo(function InputBar({ onSend, disabled, infiniteMode,
                     {!collapsed && conversationId == null && (workspaces?.length ?? 0) > 0 && (
                       <>
                         {supportAttachments !== false && <DropdownMenuSeparator />}
-                        <div className="px-2 py-1.5 text-xs text-muted-foreground">{t('chat.workspacePicker')}</div>
-                        <DropdownMenuItem className="gap-2 py-2 text-sm" onSelect={() => onNewChatWorkspaceChange?.(null)}>
+                        <div className="px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">{t('chat.workspacePicker')}</div>
+                        <DropdownMenuItem className="gap-2 py-2" onSelect={() => onNewChatWorkspaceChange?.(null)}>
                           <Folder className="h-4 w-4" />
                           <span className="flex-1 truncate">{t('sidebar.ungrouped')}</span>
-                          {newChatWorkspaceId == null && <Check className="h-3.5 w-3.5" />}
+                          {newChatWorkspaceId == null && <Check className="h-3.5 w-3.5 text-primary" />}
                         </DropdownMenuItem>
                         {workspaces!.map((ws) => (
-                          <DropdownMenuItem key={ws.id} className="gap-2 py-2 text-sm" onSelect={() => onNewChatWorkspaceChange?.(ws.id)}>
+                          <DropdownMenuItem key={ws.id} className="gap-2 py-2" onSelect={() => onNewChatWorkspaceChange?.(ws.id)}>
                             <Folder className="h-4 w-4" />
                             <span className="flex-1 truncate">{ws.name}</span>
-                            {newChatWorkspaceId === ws.id && <Check className="h-3.5 w-3.5" />}
+                            {newChatWorkspaceId === ws.id && <Check className="h-3.5 w-3.5 text-primary" />}
                           </DropdownMenuItem>
                         ))}
                       </>
@@ -505,7 +508,7 @@ export const InputBar = memo(function InputBar({ onSend, disabled, infiniteMode,
                           <DropdownMenuSeparator />
                         )}
                         <DropdownMenuItem
-                          className="gap-2 py-2 text-sm"
+                          className="gap-2 py-2"
                           role="menuitemcheckbox"
                           aria-checked={infiniteMode}
                           onSelect={(e) => {
@@ -515,7 +518,7 @@ export const InputBar = memo(function InputBar({ onSend, disabled, infiniteMode,
                         >
                           <Infinity className="h-4 w-4" />
                           <span className="flex-1">{t('chat.infiniteMode')}</span>
-                          {infiniteMode && <Check className="h-3.5 w-3.5" />}
+                          {infiniteMode && <Check className="h-3.5 w-3.5 text-primary" />}
                         </DropdownMenuItem>
                       </>
                     )}
@@ -523,10 +526,10 @@ export const InputBar = memo(function InputBar({ onSend, disabled, infiniteMode,
                     {onNewWorkflow && (
                       <>
                         <DropdownMenuSeparator />
-                        <DropdownMenuItem className="gap-2 py-2 text-sm" onSelect={onNewWorkflow}>
+                        <DropdownMenuItem className="gap-2 py-2" onSelect={onNewWorkflow}>
                           <GitMerge className="h-4 w-4" />
                           <span className="flex-1">{t('workflow.menuLabel')}</span>
-                          {workflowConfigured && <Check className="h-3.5 w-3.5" />}
+                          {workflowConfigured && <Check className="h-3.5 w-3.5 text-primary" />}
                         </DropdownMenuItem>
                       </>
                     )}
@@ -537,13 +540,14 @@ export const InputBar = memo(function InputBar({ onSend, disabled, infiniteMode,
               <div className="flex items-center gap-2">
                 {disabled && onCancel ? (
                   <>
-                    <button
+                    <GlassButton
+                      size="md"
+                      material="tinted"
+                      className="w-10 !px-0 bg-destructive text-white"
+                      aria-label={t('chat.stopGenerating')}
+                      icon={<Square className="h-4 w-4" />}
                       onClick={() => setStopDialogOpen(true)}
-                      className="inline-flex items-center justify-center p-2 rounded-md text-sm bg-destructive text-destructive-foreground hover:bg-destructive/90 transition-all h-9 w-9"
-                      title={t('chat.stopGenerating')}
-                    >
-                      <Square className="h-4 w-4" />
-                    </button>
+                    />
                     <Dialog open={stopDialogOpen} onOpenChange={setStopDialogOpen}>
                       <DialogContent>
                         <DialogHeader>
@@ -568,18 +572,15 @@ export const InputBar = memo(function InputBar({ onSend, disabled, infiniteMode,
                     </Dialog>
                   </>
                 ) : (
-                  <button
-                    onClick={handleSend}
+                  <GlassButton
+                    size="md"
+                    material="tinted"
+                    className="w-10 !px-0 bg-primary text-primary-foreground"
+                    aria-label={t('chat.send')}
                     disabled={cannotSend || !hasContent}
-                    className="inline-flex items-center justify-center p-2 rounded-md text-sm bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-40 disabled:cursor-not-allowed transition-all h-9 w-9"
-                    title={t('chat.send')}
-                  >
-                    {disabled ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <ArrowUp className="h-4 w-4" />
-                    )}
-                  </button>
+                    icon={disabled ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowUp className="h-4 w-4" />}
+                    onClick={handleSend}
+                  />
                 )}
               </div>
             </div>
@@ -589,12 +590,12 @@ export const InputBar = memo(function InputBar({ onSend, disabled, infiniteMode,
       {/* 外发光：自身透明——非 inset 的 box-shadow 只画在边框盒之外，故不会遮住输入区 */}
       <div
         aria-hidden
-        className={`ai-glow pointer-events-none absolute inset-0 rounded-xl transition-opacity duration-700 ease-out ${disabled ? 'opacity-100' : 'opacity-0'}`}
+        className={`ai-glow pointer-events-none absolute inset-0 rounded-[24px] transition-opacity duration-700 ease-out ${disabled ? 'opacity-100' : 'opacity-0'}`}
       />
       {/* 描边：-inset-px 让 2px 彩环正好压在盒子原有的 1px 边框上（所以盒子本身不用改边框） */}
       <div
         aria-hidden
-        className={`ai-aura pointer-events-none absolute -inset-px rounded-xl transition-opacity duration-700 ease-out ${disabled ? 'opacity-100' : 'opacity-0'}`}
+        className={`ai-aura pointer-events-none absolute -inset-px rounded-[24px] transition-opacity duration-700 ease-out ${disabled ? 'opacity-100' : 'opacity-0'}`}
       />
       </div>
 
@@ -602,29 +603,23 @@ export const InputBar = memo(function InputBar({ onSend, disabled, infiniteMode,
           层级：上下文占比是唯一「会逼人采取动作」的指标（越满越该开新会话），
           因此允许它单独着色；其余三项一律 muted，避免四项同权重谁也读不出来。 */}
       {!collapsed && conversationId != null && stats && (
-        <div className="mt-2 flex items-center justify-center gap-2 text-xs text-muted-foreground">
-          <span className="font-medium truncate">
+        <div className="mt-2 flex items-center justify-center gap-2.5 text-[11px] text-muted-foreground">
+          <span className="truncate font-medium">
             {conversationWorkspaceName || t('sidebar.ungrouped')}
           </span>
           {/* 本轮耗时 · tok/s（存量快照没有 durationMs → 与分隔符整簇隐藏，
-              避免留下孤立竖线）。轮/步 不上状态条：步与工具气泡数重合、
-              轮与「思考片段」编号口径不同反而引起疑问（见 module-chat.md〈会话状态条〉） */}
+              避免留下孤立竖线）。轮/步 不上状态条（见 module-chat.md〈会话状态条〉） */}
           {(stats.durationMs != null || stats.tokensPerSecond > 0) && (
-            <span className="inline-flex items-center gap-2">
-              {stats.durationMs != null && <span>{formatDuration(stats.durationMs)}</span>}
-              {stats.tokensPerSecond > 0 && <span>{stats.tokensPerSecond} tok/s</span>}
+            <span className="inline-flex items-center gap-2.5">
+              {stats.durationMs != null && <span className="tabular-nums">{formatDuration(stats.durationMs)}</span>}
+              {stats.tokensPerSecond > 0 && <span className="tabular-nums">{stats.tokensPerSecond} tok/s</span>}
             </span>
           )}
-          {/* 累计消耗：账单口径——Σ 每次 LLM 调用的输入+输出，含每轮重发的上下文。
-              存量快照（该字段上线前）没有 totalTokens → 整簇隐藏。
-              状态条只列裸数字（无中文标签、无 ≈）：估算标记仍在快照数据里
-              （estimated / totalEstimated），留给工具提示或详情视图。 */}
-          {stats.totalTokens != null && <span>{formatTokenCount(stats.totalTokens)} tok</span>}
-          {/* 上下文占用（分母 = 管理端配置的窗口大小，与 Pi 循环同源）。
-              绝对值让位给累计消耗，这里只留百分比——它才是驱动动作的那个数。
-              唯一带 tooltip 的指标：裸百分比的语义要一句解释才成立。 */}
+          {/* 累计消耗：账单口径——Σ 每次 LLM 调用的输入+输出，含每轮重发的上下文。 */}
+          {stats.totalTokens != null && <span className="tabular-nums">{formatTokenCount(stats.totalTokens)} tok</span>}
+          {/* 上下文占用（分母 = 管理端配置的窗口大小，与 Pi 循环同源）。 */}
           <span
-            className={contextPct >= 80 ? 'font-medium text-amber-600 dark:text-amber-400' : 'font-medium text-foreground/70'}
+            className={contextPct >= 80 ? 'font-semibold text-amber-600 dark:text-amber-400' : 'font-semibold text-foreground/70'}
             title={t('chat.contextUsage', { percent: contextPct })}
           >
             {contextPct}%
@@ -636,21 +631,21 @@ export const InputBar = memo(function InputBar({ onSend, disabled, infiniteMode,
       {mentionOpen && filteredAgents.length > 0 && menuPosition && createPortal(
         <div
           ref={menuRef}
-          className="fixed z-[9999] max-h-[200px] overflow-y-auto w-56 rounded-md border bg-popover p-1 shadow-md animate-in fade-in-0 zoom-in-95"
+          className="panel fixed z-[9999] max-h-[220px] w-56 overflow-y-auto rounded-[20px] p-1.5 animate-[menu-in_180ms_cubic-bezier(.2,.8,.2,1)]"
           style={{ bottom: menuPosition.bottom, left: menuPosition.left }}
         >
           {filteredAgents.map((agent, idx) => (
             <button
               key={agent.id}
               onMouseDown={(e) => { e.preventDefault(); selectMention(agent) }}
-              className={`flex w-full items-center gap-2 rounded-sm px-2 py-2 text-sm transition-colors ${
-                mentionIndex === idx + 1 ? 'bg-accent text-accent-foreground' : 'hover:bg-accent/60'
+              className={`flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-[13px] transition-colors ${
+                mentionIndex === idx + 1 ? 'bg-(--inset-hover) text-foreground' : 'hover:bg-foreground/[0.05]'
               }`}
             >
               {agent.avatar ? (
-                <img src={agent.avatar} alt="" className="w-5 h-5 rounded-full object-cover flex-shrink-0" />
+                <img src={agent.avatar} alt="" className="h-5 w-5 flex-shrink-0 rounded-full object-cover" />
               ) : (
-                <div className="w-5 h-5 rounded-full bg-muted flex items-center justify-center text-xs font-medium flex-shrink-0">
+                <div className="flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full bg-foreground/10 text-[10px] font-medium">
                   {agent.name.charAt(0)}
                 </div>
               )}

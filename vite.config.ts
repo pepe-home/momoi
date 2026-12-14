@@ -10,7 +10,11 @@ export default defineConfig({
   },
   lint: {
     // 必须显式排除，否则 vp lint 会扫描 node_modules
-    ignorePatterns: ['**/node_modules/**', '**/dist/**', '**/public/**', 'docs/**', 'skills/**', 'data/**'],
+    ignorePatterns: [
+      '**/node_modules/**', '**/dist/**', '**/public/**', 'docs/**', 'skills/**', 'data/**',
+      // Liquid Glass 组件按上游原样复制（观感取决于其常量），不参与本仓 lint
+      'apps/web/src/components/liquid-glass/**',
+    ],
     // 类型感知暂不启用：首次接入，先保证基础规则零错误，再逐步收紧
     options: { typeAware: false, typeCheck: false },
   },

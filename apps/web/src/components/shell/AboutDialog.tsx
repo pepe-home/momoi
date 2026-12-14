@@ -30,8 +30,8 @@ export function AboutDialog({ open, onOpenChange, appName, showGithub = true, on
           <DialogDescription className="sr-only">{t('about.description', { name: appName })}</DialogDescription>
         </DialogHeader>
 
-        <dl className="flex flex-col divide-y rounded-md border text-sm">
-          <div className="flex items-baseline justify-between gap-4 px-3 py-2.5">
+        <dl className="inset-surface flex flex-col divide-y divide-border/60 overflow-hidden rounded-2xl text-[13px]">
+          <div className="flex items-baseline justify-between gap-4 px-3.5 py-3">
             <dt className="shrink-0 text-muted-foreground">{t('about.name')}</dt>
             <dd className="min-w-0 text-right">
               {onShowIntro ? (
@@ -49,12 +49,12 @@ export function AboutDialog({ open, onOpenChange, appName, showGithub = true, on
               )}
             </dd>
           </div>
-          <div className="flex items-baseline justify-between gap-4 px-3 py-2.5">
+          <div className="flex items-baseline justify-between gap-4 px-3.5 py-3">
             <dt className="shrink-0 text-muted-foreground">{t('about.version')}</dt>
             <dd className="truncate text-right font-mono text-xs">{version}</dd>
           </div>
           {showGithub && (
-            <div className="flex items-baseline justify-between gap-4 px-3 py-2.5">
+            <div className="flex items-baseline justify-between gap-4 px-3.5 py-3">
               <dt className="shrink-0 text-muted-foreground">{t('about.source')}</dt>
               <dd className="min-w-0">
                 <a

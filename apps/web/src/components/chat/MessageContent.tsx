@@ -63,7 +63,7 @@ export function MessageContent({ content, streaming, isUser }: MessageContentPro
       {parts.map((part, idx) => {
         if (part.startsWith('```mermaid')) {
           if (streaming) {
-            return <pre key={idx} className="text-xs bg-muted p-2 rounded overflow-x-auto">{part}</pre>
+            return <pre key={idx} className="inset-surface overflow-x-auto rounded-xl p-2.5 text-xs">{part}</pre>
           }
           const chart = part.replace(/```mermaid\n?/, '').replace(/\n?```$/, '')
           return <MermaidBlock key={idx} chart={chart} />
@@ -80,7 +80,7 @@ export function MessageContent({ content, streaming, isUser }: MessageContentPro
             }
           }
           // 非 user 或解析失败：原样展示（调试友好）
-          return <pre key={idx} className="text-xs bg-muted p-2 rounded overflow-x-auto">{part}</pre>
+          return <pre key={idx} className="inset-surface overflow-x-auto rounded-xl p-2.5 text-xs">{part}</pre>
         }
         if (!part) return null
         const processed = processMentions(part)

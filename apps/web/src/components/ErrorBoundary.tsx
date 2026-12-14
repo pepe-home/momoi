@@ -45,7 +45,7 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
         <p className="max-w-md text-center text-sm text-muted-foreground">
           {t('error.description', '渲染过程中发生了未捕获的错误。刷新页面通常可以恢复。')}
         </p>
-        <pre className="w-full max-w-xl overflow-auto rounded-lg border bg-muted p-3 font-mono text-xs text-muted-foreground">
+        <pre className="w-full max-w-xl overflow-auto rounded-2xl inset-surface bg-foreground/[0.06] p-3 font-mono text-xs text-muted-foreground">
           {this.state.error.message}
         </pre>
         <button

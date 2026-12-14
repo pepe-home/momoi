@@ -90,7 +90,7 @@ export function SecurityKeysDialog({ open, onOpenChange }: SecurityKeysDialogPro
             <p className="text-sm text-muted-foreground">{t('securityKeys.noKeys')}</p>
           ) : (
             credentials.map((cred) => (
-              <div key={cred.id} className="flex items-center justify-between rounded-md border px-3 py-2">
+              <div key={cred.id} className="flex items-center justify-between rounded-2xl inset-surface px-3 py-2">
                 <div className="min-w-0">
                   <span className="text-sm font-medium">
                     {cred.displayName || `${cred.id.slice(0, 12)}…`}

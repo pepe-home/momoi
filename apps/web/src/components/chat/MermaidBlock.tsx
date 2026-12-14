@@ -32,7 +32,7 @@ export function MermaidBlock({ chart, bare }: { chart: string; bare?: boolean })
 
   if (error) {
     return (
-      <pre className="text-xs text-destructive bg-muted p-2 rounded overflow-x-auto">
+      <pre className="text-xs text-destructive bg-foreground/[0.06] p-2 rounded overflow-x-auto">
         {chart}
       </pre>
     )

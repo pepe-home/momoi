@@ -23,14 +23,14 @@ export function MarkdownView({ content, isUser }: MarkdownViewProps) {
       <hr className="my-4 border-border" {...props} />
     ),
     table: ({ children, ...props }) => (
-      <div className="my-4 overflow-x-auto rounded-lg border">
+      <div className="my-4 overflow-x-auto rounded-2xl inset-surface">
         <table className="w-full text-sm" {...props}>
           {children}
         </table>
       </div>
     ),
     thead: ({ children, ...props }) => (
-      <thead className="bg-muted/50" {...props}>{children}</thead>
+      <thead className="bg-foreground/[0.05]" {...props}>{children}</thead>
     ),
     tbody: ({ children, ...props }) => (
       <tbody className="divide-y" {...props}>{children}</tbody>
@@ -56,7 +56,7 @@ export function MarkdownView({ content, isUser }: MarkdownViewProps) {
           <span
             className={`inline-flex items-center gap-1 px-1 py-0.5 rounded-md font-medium text-sm border align-baseline select-none ${
               isUser
-                ? 'bg-muted text-muted-foreground border-border'
+                ? 'bg-foreground/[0.06] text-muted-foreground border-border'
                 : 'bg-primary/10 text-primary border-primary/20'
             }`}
           >

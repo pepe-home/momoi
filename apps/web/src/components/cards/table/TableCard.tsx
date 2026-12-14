@@ -33,7 +33,7 @@ export function TableCard({ props }: CardComponentProps) {
   const cellPad = data.dense ? 'px-3 py-1' : 'px-3 py-1.5'
 
   return (
-    <div className="max-h-96 overflow-auto rounded-md border border-border/60">
+    <div className="max-h-96 overflow-auto rounded-2xl inset-surface border-border/60">
       <table className="w-full text-sm">
         <thead className="sticky top-0 z-10 bg-card backdrop-blur-sm">
           <tr>

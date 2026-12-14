@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '../ui/button'
-import { Input } from '../ui/input'
+import { GlassActionButton, GlassTabs } from '../liquid-glass'
+import { GlassInput } from '../liquid-glass/glass-input'
 import { api } from '../../lib/api'
 import { errT } from '../../i18n'
 
@@ -26,8 +27,7 @@ export function OidcRegisterScreen({ token, onLogin }: OidcRegisterScreenProps) 
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
 
-  const handleLink = async (e: React.FormEvent) => {
-    e.preventDefault()
+  const handleLink = async () => {
     if (!linkUsername.trim() || !linkPassword) return
     setLoading(true)
     setError('')
@@ -41,21 +41,21 @@ export function OidcRegisterScreen({ token, onLogin }: OidcRegisterScreenProps) 
       onLogin(result.username)
     } catch (err) {
       setError(errT(err))
+      throw err
     } finally {
       setLoading(false)
     }
   }
 
-  const handleCreate = async (e: React.FormEvent) => {
-    e.preventDefault()
+  const handleCreate = async () => {
     if (!newUsername.trim()) return
     if (newPassword.length < MIN_PASSWORD) {
       setError(t('oidcRegister.passwordFormatError'))
-      return
+      throw new Error('password-too-short')
     }
     if (newPassword !== confirmPassword) {
       setError(t('oidcRegister.passwordMismatch'))
-      return
+      throw new Error('password-mismatch')
     }
     setLoading(true)
     setError('')
@@ -69,86 +69,128 @@ export function OidcRegisterScreen({ token, onLogin }: OidcRegisterScreenProps) 
       onLogin(result.username)
     } catch (err) {
       setError(errT(err))
+      throw err
     } finally {
       setLoading(false)
     }
   }
 
+  const errorNote = error ? (
+    <p role="alert" className="rounded-xl bg-destructive/10 px-3 py-2 text-[12px] leading-relaxed text-destructive">
+      {error}
+    </p>
+  ) : null
+
   return (
-    <div className="flex items-center justify-center h-screen bg-background">
-      <div className="w-full max-w-sm p-6 space-y-6">
-        <div className="text-center space-y-2">
-          <h1 className="text-2xl font-bold">{t('oidcRegister.title')}</h1>
-          <p className="text-sm text-muted-foreground">{t('oidcRegister.subtitle')}</p>
+    <div className="relative flex h-full items-center justify-center overflow-hidden bg-background px-4">
+      <div className="app-aurora" aria-hidden="true" />
+
+      <div className="relative z-10 w-full max-w-[420px] py-8">
+        <div className="mb-6 flex flex-col items-center gap-2 text-center">
+          <h1 className="text-[22px] font-semibold leading-tight tracking-[-0.02em]">{t('oidcRegister.title')}</h1>
+          <p className="max-w-[340px] text-[13px] leading-relaxed text-muted-foreground">{t('oidcRegister.subtitle')}</p>
         </div>
 
-        <div className="flex border-b">
-          <button
-            className={`flex-1 pb-2 text-sm font-medium border-b-2 transition-colors ${tab === 'link' ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
-            onClick={() => { setTab('link'); setError('') }}
-          >
-            {t('oidcRegister.linkTab')}
-          </button>
-          <button
-            className={`flex-1 pb-2 text-sm font-medium border-b-2 transition-colors ${tab === 'create' ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
-            onClick={() => { setTab('create'); setError('') }}
-          >
-            {t('oidcRegister.createTab')}
-          </button>
-        </div>
+        <div className="panel rounded-[28px] p-6">
+          <GlassTabs
+            aria-label={t('oidcRegister.title')}
+            size="lg"
+            className="mb-5 w-full"
+            value={tab}
+            options={[
+              { value: 'link', label: t('oidcRegister.linkTab') },
+              { value: 'create', label: t('oidcRegister.createTab') },
+            ]}
+            onValueChange={(v) => { setTab(v as 'link' | 'create'); setError('') }}
+          />
 
-        {tab === 'link' ? (
-          <form onSubmit={handleLink} className="space-y-4">
-            <p className="text-sm text-muted-foreground">{t('oidcRegister.linkDescription')}</p>
-            <Input
-              autoFocus
-              placeholder={t('login.usernamePlaceholder')}
-              value={linkUsername}
-              onChange={(e) => setLinkUsername(e.target.value)}
-              disabled={loading}
-            />
-            <Input
-              type="password"
-              placeholder={t('oidcRegister.passwordPlaceholder')}
-              value={linkPassword}
-              onChange={(e) => setLinkPassword(e.target.value)}
-              disabled={loading}
-            />
-            {error && <p className="text-sm text-destructive">{error}</p>}
-            <Button type="submit" className="w-full" disabled={!linkUsername.trim() || !linkPassword || loading}>
-              {loading ? t('common.loading') : t('oidcRegister.linkSubmit')}
-            </Button>
-          </form>
-        ) : (
-          <form onSubmit={handleCreate} className="space-y-4">
-            <p className="text-sm text-muted-foreground">{t('oidcRegister.createDescription')}</p>
-            <Input
-              autoFocus
-              placeholder={t('login.usernamePlaceholder')}
-              value={newUsername}
-              onChange={(e) => setNewUsername(e.target.value)}
-              disabled={loading}
-            />
-            <Input
-              type="password"
-              placeholder={t('oidcRegister.passwordPlaceholder')}
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-              disabled={loading}
-            />
-            <Input
-              type="password"
-              placeholder={t('login.confirmPasswordPlaceholder')}
-              value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
-              disabled={loading}
-            />
-            {error && <p className="text-sm text-destructive">{error}</p>}
-            <Button type="submit" className="w-full" disabled={!newUsername.trim() || !newPassword || !confirmPassword || loading}>
-              {loading ? t('common.loading') : t('oidcRegister.createSubmit')}
-            </Button>
-          </form>
-        )}
+          {tab === 'link' ? (
+            <form onSubmit={(e) => { e.preventDefault(); void handleLink() }} className="space-y-4">
+              <p className="text-[13px] leading-relaxed text-muted-foreground">{t('oidcRegister.linkDescription')}</p>
+              <GlassInput
+                autoFocus
+                size="lg"
+                className="w-full"
+                placeholder={t('login.usernamePlaceholder')}
+                aria-label={t('login.usernamePlaceholder')}
+                autoComplete="username"
+                value={linkUsername}
+                onValueChange={(v) => setLinkUsername(v)}
+                disabled={loading}
+              />
+              <GlassInput
+                size="lg"
+                type="password"
+                className="w-full"
+                placeholder={t('oidcRegister.passwordPlaceholder')}
+                aria-label={t('oidcRegister.passwordPlaceholder')}
+                autoComplete="current-password"
+                value={linkPassword}
+                onValueChange={(v) => setLinkPassword(v)}
+                disabled={loading}
+              />
+              {errorNote}
+              <GlassActionButton
+                size="lg"
+                className="w-full"
+                type="button"
+                pendingLabel={t('common.loading')}
+                disabled={!linkUsername.trim() || !linkPassword || loading}
+                onAction={handleLink}
+              >
+                {t('oidcRegister.linkSubmit')}
+              </GlassActionButton>
+            </form>
+          ) : (
+            <form onSubmit={(e) => { e.preventDefault(); void handleCreate() }} className="space-y-4">
+              <p className="text-[13px] leading-relaxed text-muted-foreground">{t('oidcRegister.createDescription')}</p>
+              <GlassInput
+                autoFocus
+                size="lg"
+                className="w-full"
+                placeholder={t('login.usernamePlaceholder')}
+                aria-label={t('login.usernamePlaceholder')}
+                autoComplete="username"
+                value={newUsername}
+                onValueChange={(v) => setNewUsername(v)}
+                disabled={loading}
+              />
+              <GlassInput
+                size="lg"
+                type="password"
+                className="w-full"
+                placeholder={t('oidcRegister.passwordPlaceholder')}
+                aria-label={t('oidcRegister.passwordPlaceholder')}
+                autoComplete="new-password"
+                value={newPassword}
+                onValueChange={(v) => setNewPassword(v)}
+                disabled={loading}
+              />
+              <GlassInput
+                size="lg"
+                type="password"
+                className="w-full"
+                placeholder={t('login.confirmPasswordPlaceholder')}
+                aria-label={t('login.confirmPasswordPlaceholder')}
+                autoComplete="new-password"
+                value={confirmPassword}
+                onValueChange={(v) => setConfirmPassword(v)}
+                disabled={loading}
+              />
+              {errorNote}
+              <GlassActionButton
+                size="lg"
+                className="w-full"
+                type="button"
+                pendingLabel={t('common.loading')}
+                disabled={!newUsername.trim() || !newPassword || !confirmPassword || loading}
+                onAction={handleCreate}
+              >
+                {t('oidcRegister.createSubmit')}
+              </GlassActionButton>
+            </form>
+          )}
+        </div>
       </div>
     </div>
   )

@@ -3,7 +3,8 @@ import { createPortal } from 'react-dom'
 import { ScrollArea } from '../ui/scroll-area'
 import { Button } from '../ui/button'
 import { MarqueeText } from '../ui/MarqueeText'
-import { Plus, MessageSquare, MessagesSquare, MoreVertical, Download, Trash2, Pencil, Settings, Users, LogOut, Key, KeyRound, Link, PencilLine, Languages, SunMoon, Wrench, Smartphone, GitMerge, BookOpen, Brain, Map, Scale, FolderPlus, ChevronDown, ChevronRight, Archive } from 'lucide-react'
+import { GlassButtonGroup, GlassButtonGroupItem } from '../liquid-glass'
+import { Plus, MessageSquare, MessagesSquare, MoreVertical, Download, Trash2, Pencil, Settings, Users, LogOut, Key, KeyRound, Link, PencilLine, Languages, SunMoon, Wrench, Smartphone, GitMerge, BookOpen, Brain, Map, Scale, FolderPlus, ChevronDown, ChevronRight, Archive, Search, PanelLeftClose } from 'lucide-react'
 import { Coins, Info } from 'lucide-react'
 import { avatarColor, nameInitial } from '../../lib/avatar'
 import { useTranslation } from 'react-i18next'
@@ -22,7 +23,6 @@ interface SidebarProps {
   /** 归档会话（服务端软删除：从列表移除、自动解绑 IM，数据保留） */
   onArchive: (id: string) => void
   onExport: (id: string) => void
-  /** 打开会话搜索对话框 */
   /** 打开关于对话框（原 GitHub 图标位） */
   onAbout?: () => void
   /** 新建工作区 */
@@ -38,6 +38,12 @@ interface SidebarProps {
   onContinueOnIm?: (convId: string, agentId: string) => void
 
   currentUser: string
+  /** 侧栏顶部的应用名（标题行） */
+  appName?: string
+  /** 收起本栏：控件属于它控制的面板，不浮在面板之上 */
+  onToggleSidebar?: () => void
+  /** 打开会话搜索 */
+  onOpenSearch?: () => void
   onChangePassword?: () => void
   onChangeUsername?: () => void
   onManageSecurityKeys?: () => void
@@ -61,9 +67,14 @@ type MenuState =
   | { kind: 'conv'; convId: string; anchorRect: DOMRect }
   | { kind: 'ws'; wsId: string; anchorRect: DOMRect }
 
-// ConversationTitle is now MarqueeText from ../ui/MarqueeText
+/** 行内与菜单项共用的材质与状态：一处定义，全栏一致 */
+const MENU_PANEL = 'panel fixed z-[9999] overflow-hidden rounded-[20px] p-1.5 animate-[menu-in_180ms_cubic-bezier(.2,.8,.2,1)]'
+const MENU_ITEM = 'flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-[13px] text-foreground/90 transition-colors hover:bg-foreground/[0.06]'
+const MENU_ITEM_DANGER = 'flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-[13px] text-destructive transition-colors hover:bg-destructive/10'
+const ROW_ACTIVE = 'bg-(--inset-hover) text-foreground shadow-[0_1px_2px_rgba(20,34,64,0.06)] ring-1 ring-black/[0.04] dark:ring-white/10'
+const ROW_IDLE = 'text-foreground/85 hover:bg-foreground/[0.05]'
 
-export const Sidebar = React.memo(function Sidebar({ conversations, workspaces, activeId, onSelect, onNew, onRename, onArchive, onExport, onNewWorkspace, onRenameWorkspace, onDeleteWorkspace, onMerge, onManageGroupAgents, onManageWorldMembers, onEditWorldLaws, onContinueOnIm, currentUser, onAbout, onChangePassword, onChangeUsername, onManageSecurityKeys, onLinkAccount, onLogout, language, onLanguageChange, theme, onThemeChange, onAdminSettings, onDocs, onMemory, standAlone, unreadCounts }: SidebarProps) {
+export const Sidebar = React.memo(function Sidebar({ conversations, workspaces, activeId, onSelect, onNew, onRename, onArchive, onExport, onNewWorkspace, onRenameWorkspace, onDeleteWorkspace, onMerge, onManageGroupAgents, onManageWorldMembers, onEditWorldLaws, onContinueOnIm, currentUser, appName, onToggleSidebar, onOpenSearch, onAbout, onChangePassword, onChangeUsername, onManageSecurityKeys, onLinkAccount, onLogout, language, onLanguageChange, theme, onThemeChange, onAdminSettings, onDocs, onMemory, standAlone, unreadCounts }: SidebarProps) {
   const LANGUAGE_OPTIONS = ['zh-CN', 'en', 'ja'] as const
   const { t, i18n } = useTranslation()
   const [menu, setMenu] = useState<MenuState | null>(null)
@@ -230,35 +241,33 @@ export const Sidebar = React.memo(function Sidebar({ conversations, workspaces, 
   const renderConversationItem = (conv: Conversation) => (
     <div
       key={conv.id}
-      className={`group flex items-center gap-2 px-3 py-2 rounded-md cursor-pointer transition-colors relative ${
-        activeId === conv.id
-          ? 'bg-accent text-accent-foreground'
-          : 'hover:bg-accent/50'
+      className={`group relative flex cursor-pointer items-center gap-2 rounded-xl px-2.5 py-[9px] text-[13px] transition-colors ${
+        activeId === conv.id ? ROW_ACTIVE : ROW_IDLE
       }`}
       onClick={() => { if (renamingId !== conv.id) onSelect(conv.id) }}
     >
       {/* IM 绑定指示灯：相对图标容器定位，正下方居中 */}
       <span className="relative flex-shrink-0">
         {conv.type === 'world' ? (
-          <Map className="h-4 w-4" />
+          <Map className="h-4 w-4 text-muted-foreground" />
         ) : conv.type === 'group' ? (
-          <MessagesSquare className="h-4 w-4" />
+          <MessagesSquare className="h-4 w-4 text-muted-foreground" />
         ) : (
-          <MessageSquare className="h-4 w-4" />
+          <MessageSquare className="h-4 w-4 text-muted-foreground" />
         )}
-        <span className="absolute left-1/2 -translate-x-1/2 top-full -mt-0.5 flex justify-center gap-px">
+        <span className="absolute left-1/2 top-full -mt-0.5 flex -translate-x-1/2 justify-center gap-px">
           {(conv.wechat_bound === 1) && (
-            <span className="inline-block w-1.5 h-1.5 rounded-full bg-green-500" title="微信" />
+            <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-500 shadow-[0_0_0_1.5px_var(--inset-bg)]" title="微信" />
           )}
           {(conv.qq_bound === 1) && (
-            <span className="inline-block w-1.5 h-1.5 rounded-full bg-blue-500" title="QQ" />
+            <span className="inline-block h-1.5 w-1.5 rounded-full bg-sky-500 shadow-[0_0_0_1.5px_var(--inset-bg)]" title="QQ" />
           )}
         </span>
       </span>
       {renamingId === conv.id ? (
         <input
           ref={inputRef}
-          className="flex-1 text-sm bg-background border rounded px-2 py-0.5 outline-none focus:ring-1 focus:ring-ring"
+          className="min-w-0 flex-1 rounded-lg border border-input bg-(--inset-bg) px-2 py-0.5 text-[13px] outline-none focus-visible:border-primary/60 focus-visible:ring-2 focus-visible:ring-ring/35"
           value={renameValue}
           onChange={(e) => setRenameValue(e.target.value)}
           onBlur={commitRename}
@@ -272,12 +281,12 @@ export const Sidebar = React.memo(function Sidebar({ conversations, workspaces, 
         <MarqueeText text={conv.title === "New Chat" ? t("sidebar.newChat") : conv.title} />
       )}
       {(conv as any).type === 'group' && (conv as any).agent_count > 0 && (
-        <span className="text-xs text-muted-foreground/60 flex-shrink-0">
+        <span className="flex-shrink-0 text-[11px] tabular-nums text-muted-foreground/70">
           ({(conv as any).agent_count + 1})
         </span>
       )}
       {unreadCounts?.[conv.id] && unreadCounts[conv.id] > 0 && activeId !== conv.id && (
-        <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-xs leading-none flex-shrink-0">
+        <span className="inline-flex h-[18px] min-w-[18px] flex-shrink-0 items-center justify-center rounded-full bg-primary px-1 text-[11px] font-semibold leading-none text-primary-foreground">
           {unreadCounts[conv.id] > 99 ? '99+' : unreadCounts[conv.id]}
         </span>
       )}
@@ -285,7 +294,7 @@ export const Sidebar = React.memo(function Sidebar({ conversations, workspaces, 
         <Button
           variant="ghost"
           size="icon"
-          className="h-6 w-6 flex-shrink-0 transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 focus-visible:opacity-100 group-focus-within:opacity-100"
+          className="h-6 w-6 flex-shrink-0 rounded-full text-muted-foreground transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 focus-visible:opacity-100 group-focus-within:opacity-100"
           onClick={(e) => {
             e.stopPropagation()
             const rect = (e.currentTarget as HTMLElement).getBoundingClientRect()
@@ -304,28 +313,56 @@ export const Sidebar = React.memo(function Sidebar({ conversations, workspaces, 
       key={label}
       type="button"
       onClick={onCreate}
-      className={`flex w-full items-center gap-2 rounded-md px-3 py-2 text-sm text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
+      className="flex w-full items-center gap-2 rounded-xl px-2.5 py-[9px] text-[13px] text-muted-foreground transition-colors hover:bg-foreground/[0.05] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/45"
     >
       <Icon className="h-4 w-4 flex-shrink-0" />
       <span className="truncate">{label}</span>
     </button>
   )
 
-  return (
-    <div className="flex flex-col h-full w-72 bg-card">
-      {/* 顶部留白：控件由壳层浮动绘制；app 名与 logo 移入「关于」对话框 */}
-      <div className="shrink-0 border-b" style={{ height: '60px' }} aria-hidden="true" />
+  const sectionLabel = (text: string) => (
+    <div className="px-2.5 pb-1 pt-2">
+      <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground/75">
+        {text}
+      </span>
+    </div>
+  )
 
-      {/* 列表标题：本节内的「新建」动作统一放在列表首项，标题行不再放按钮 */}
-      <div className="px-4 pt-2 pb-1">
-        <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
-          {t('sidebar.workspace')}
-        </span>
+  return (
+    <div className="flex h-full w-full flex-col">
+      {/* 顶栏：品牌居左，本栏的两个动作（搜索 / 收起）居右——它们控制的就是这一栏 */}
+      <div className="flex h-[60px] shrink-0 items-center gap-2 px-3">
+        <div className="flex min-w-0 flex-1 items-center gap-2.5">
+          <span
+            aria-hidden="true"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[10px] bg-gradient-to-br from-[#7c8cff] to-[#0a84ff] text-[13px] font-semibold text-white shadow-[0_8px_18px_-8px_rgba(10,132,255,0.9)]"
+          >
+            {nameInitial(appName || 'M')}
+          </span>
+          <span className="min-w-0 truncate text-[13px] font-semibold tracking-[-0.01em]">
+            {appName}
+          </span>
+        </div>
+        <GlassButtonGroup aria-label={appName || 'Momoi'} className="bg-white/75 dark:bg-white/10">
+          {onOpenSearch && (
+            <GlassButtonGroupItem aria-label={t('sidebar.searchConversations')} onClick={onOpenSearch}>
+              <Search className="h-4 w-4" />
+            </GlassButtonGroupItem>
+          )}
+          {onToggleSidebar && (
+            <GlassButtonGroupItem aria-label={t('sidebar.toggle')} onClick={onToggleSidebar}>
+              <PanelLeftClose className="h-4 w-4" />
+            </GlassButtonGroupItem>
+          )}
+        </GlassButtonGroup>
       </div>
 
+      {/* 列表标题：本节内的「新建」动作统一放在列表首项，标题行不再放按钮 */}
+      {sectionLabel(t('sidebar.workspace'))}
+
       {/* Workspace folders + ungrouped flat list */}
-      <ScrollArea className="flex-1 sidebar-scroll-area">
-        <div className="px-2 pb-2 space-y-1">
+      <ScrollArea className="sidebar-scroll-area flex-1">
+        <div className="space-y-1 px-2 pb-3">
           {renderCreateRow(t('sidebar.newWorkspace'), onNewWorkspace, FolderPlus)}
           {workspaces.map((ws) => {
             const members = membersOf(ws.id)
@@ -333,8 +370,8 @@ export const Sidebar = React.memo(function Sidebar({ conversations, workspaces, 
             return (
               <div key={ws.id}>
                 <div
-                  className={`group flex items-center gap-2 px-2 py-2 rounded-md cursor-pointer transition-colors text-sm ${
-                    renamingWsId === ws.id ? 'bg-accent/50' : 'hover:bg-accent/50'
+                  className={`group flex cursor-pointer items-center gap-2 rounded-xl px-2.5 py-[9px] text-[13px] transition-colors ${
+                    renamingWsId === ws.id ? 'bg-(--inset-hover)' : ROW_IDLE
                   }`}
                   onClick={() => { if (renamingWsId !== ws.id) toggleCollapse(ws.id) }}
                 >
@@ -345,7 +382,7 @@ export const Sidebar = React.memo(function Sidebar({ conversations, workspaces, 
                   {renamingWsId === ws.id ? (
                     <input
                       ref={wsInputRef}
-                      className="flex-1 min-w-0 text-sm bg-background border rounded px-2 py-0.5 outline-none focus:ring-1 focus:ring-ring"
+                      className="min-w-0 flex-1 rounded-lg border border-input bg-(--inset-bg) px-2 py-0.5 text-[13px] outline-none focus-visible:border-primary/60 focus-visible:ring-2 focus-visible:ring-ring/35"
                       value={wsRenameValue}
                       onChange={(e) => setWsRenameValue(e.target.value)}
                       onBlur={commitWsRename}
@@ -356,17 +393,17 @@ export const Sidebar = React.memo(function Sidebar({ conversations, workspaces, 
                       onClick={(e) => e.stopPropagation()}
                     />
                   ) : (
-                    <span className="flex-1 min-w-0 truncate">{ws.name}</span>
+                    <span className="min-w-0 flex-1 truncate font-medium">{ws.name}</span>
                   )}
                   {members.length > 0 && (
-                    <span className="text-xs text-muted-foreground/60 flex-shrink-0">({members.length})</span>
+                    <span className="flex-shrink-0 text-[11px] tabular-nums text-muted-foreground/70">({members.length})</span>
                   )}
                   {renamingWsId !== ws.id && (
-                    <span className="flex items-center gap-1 flex-shrink-0 transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 group-focus-within:opacity-100">
+                    <span className="flex flex-shrink-0 items-center gap-1 transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 group-focus-within:opacity-100">
                       <Button
                         variant="ghost"
                         size="icon"
-                        className="h-6 w-6"
+                        className="h-6 w-6 rounded-full text-muted-foreground"
                         onClick={(e) => {
                           e.stopPropagation()
                           const rect = (e.currentTarget as HTMLElement).getBoundingClientRect()
@@ -379,11 +416,10 @@ export const Sidebar = React.memo(function Sidebar({ conversations, workspaces, 
                   )}
                 </div>
                 {/* 展开态：一枚浅色竖线（树形引导线）+ 其下会话的强制缩进。
-                    线心落在箭头中点正下方——列表容器 px-2 + 工作区行 px-2 + 箭头宽
-                    14px÷2 = 距侧栏左缘 23px；本容器左缘已在 8px 处，故再缩进 15px。
-                    会话额外 pl-2，使高亮块与竖线之间留出呼吸位。 */}
+                    线心落在箭头中点正下方——列表容器 px-2 + 工作区行 px-2.5 + 箭头宽
+                    14px÷2 = 距侧栏左缘 25px；本容器左缘已在 8px 处，故再缩进 17px。 */}
                 {!collapsed && (
-                  <div className="ml-[15px] border-l border-border/60 pl-2 space-y-1">
+                  <div className="ml-[17px] space-y-1 border-l border-border/50 pl-1.5">
                     {renderCreateRow(t('sidebar.newChat'), () => onNew(ws.id), Plus)}
                     {members.map(renderConversationItem)}
                   </div>
@@ -392,15 +428,8 @@ export const Sidebar = React.memo(function Sidebar({ conversations, workspaces, 
             )
           })}
           {/* 未分组平铺列表（含删除工作区后的悬空会话）。
-              「未分组」是与「工作区」平等的小节标题，不是工作区的下级：字号/字重/大小写/
-              颜色一律与上方「工作区」标题同款（全量 text-muted-foreground，不用 /70 浅色）；
-              左缩进也对齐到同一列——本容器已有 px-2，故此处再加 px-2 = 16px，与「工作区」
-              标题的 px-4 等宽。无工作区时同样显示（此时工作区小节由占位文案顶替）。 */}
-          <div className="px-2 pt-2 pb-1">
-            <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
-              {t('sidebar.ungrouped')}
-            </span>
-          </div>
+              「未分组」是与「工作区」平等的小节标题，不是工作区的下级。 */}
+          {sectionLabel(t('sidebar.ungrouped'))}
           {renderCreateRow(t('sidebar.newChat'), () => onNew(''), Plus)}
           {ungrouped.map(renderConversationItem)}
         </div>
@@ -410,80 +439,81 @@ export const Sidebar = React.memo(function Sidebar({ conversations, workspaces, 
       {menu?.kind === 'conv' && createPortal(
         <div
           ref={menuRef}
-          className="fixed z-[9999] w-40 rounded-md border bg-popover p-1 shadow-md animate-in fade-in-0 zoom-in-95"
+          className={`${MENU_PANEL} w-44`}
           style={{
-            top: menu.anchorRect.bottom + 4,
-            left: Math.max(8, menu.anchorRect.right - 160),
+            top: menu.anchorRect.bottom + 6,
+            left: Math.max(8, menu.anchorRect.right - 176),
           }}
         >
           {/* 世界：编辑世界、世界成员 开头 */}
           {(conversations.find((c) => c.id === menu.convId))?.type === 'world' && onEditWorldLaws && (
             <button
-              className="flex w-full items-center gap-2 rounded-sm px-2 py-2 text-sm hover:bg-accent/60 transition-colors"
+              className={MENU_ITEM}
               onClick={() => { onEditWorldLaws(menu.convId); closeMenu() }}
             >
-              <Scale className="h-3.5 w-3.5" />
+              <Scale className="h-3.5 w-3.5 text-muted-foreground" />
               {t('workflow.editWorld')}
             </button>
           )}
           {(conversations.find((c) => c.id === menu.convId))?.type === 'world' && onManageWorldMembers && (
             <button
-              className="flex w-full items-center gap-2 rounded-sm px-2 py-2 text-sm hover:bg-accent/60 transition-colors"
+              className={MENU_ITEM}
               onClick={() => { onManageWorldMembers(menu.convId); closeMenu() }}
             >
-              <Users className="h-3.5 w-3.5" />
+              <Users className="h-3.5 w-3.5 text-muted-foreground" />
               {t('sidebar.worldMembers')}
             </button>
           )}
           {/* 私聊：在 IM 上继续 开头 */}
           {(conversations.find((c) => c.id === menu.convId) as any)?.type === 'direct' && onContinueOnIm && (
             <button
-              className="flex w-full items-center gap-2 rounded-sm px-2 py-2 text-sm hover:bg-accent/60 transition-colors"
+              className={MENU_ITEM}
               onClick={() => { const c = conversations.find((c) => c.id === menu.convId); onContinueOnIm(menu.convId, (c as any)?.agent_id || ''); closeMenu() }}
             >
-              <Smartphone className="h-3.5 w-3.5" />
+              <Smartphone className="h-3.5 w-3.5 text-muted-foreground" />
               {t('sidebar.continueOnIm')}
             </button>
           )}
           {/* 群聊：群成员、合并群聊 开头 */}
           {(conversations.find((c) => c.id === menu.convId) as any)?.type === 'group' && !(conversations.find((c) => c.id === menu.convId) as any)?.qq_bound && onManageGroupAgents && (
             <button
-              className="flex w-full items-center gap-2 rounded-sm px-2 py-2 text-sm hover:bg-accent/60 transition-colors"
+              className={MENU_ITEM}
               onClick={() => { onManageGroupAgents(menu.convId); closeMenu() }}
             >
-              <Users className="h-3.5 w-3.5" />
+              <Users className="h-3.5 w-3.5 text-muted-foreground" />
               {t('sidebar.groupMembers')}
             </button>
           )}
           {(conversations.find((c) => c.id === menu.convId) as any)?.type === 'group' && onMerge && (
             <button
-              className="flex w-full items-center gap-2 rounded-sm px-2 py-2 text-sm hover:bg-accent/60 transition-colors"
+              className={MENU_ITEM}
               onClick={() => { onMerge(menu.convId); closeMenu() }}
             >
-              <GitMerge className="h-3.5 w-3.5" />
+              <GitMerge className="h-3.5 w-3.5 text-muted-foreground" />
               {t('sidebar.mergeGroupChat')}
             </button>
           )}
           {/* 三者通用：重命名、另存为 Markdown、归档 始终排在最后 */}
           <button
-            className="flex w-full items-center gap-2 rounded-sm px-2 py-2 text-sm hover:bg-accent/60 transition-colors"
+            className={MENU_ITEM}
             onClick={() => {
               const conv = conversations.find((c) => c.id === menu.convId)
               if (conv) startRename(conv)
             }}
           >
-            <Pencil className="h-3.5 w-3.5" />
+            <Pencil className="h-3.5 w-3.5 text-muted-foreground" />
             {t('sidebar.rename')}
           </button>
           <button
-            className="flex w-full items-center gap-2 rounded-sm px-2 py-2 text-sm hover:bg-accent/60 transition-colors"
+            className={MENU_ITEM}
             onClick={() => { onExport(menu.convId); closeMenu() }}
           >
-            <Download className="h-3.5 w-3.5" />
+            <Download className="h-3.5 w-3.5 text-muted-foreground" />
             {t('sidebar.saveAsMd')}
           </button>
+          <div className="mx-1 my-1 h-px bg-border/60" />
           <button
-            className="flex w-full items-center gap-2 rounded-sm px-2 py-2 text-sm text-destructive hover:bg-destructive/10 transition-colors"
+            className={MENU_ITEM_DANGER}
             onClick={() => { onArchive(menu.convId); closeMenu() }}
           >
             <Archive className="h-3.5 w-3.5" />
@@ -497,24 +527,25 @@ export const Sidebar = React.memo(function Sidebar({ conversations, workspaces, 
       {menu?.kind === 'ws' && createPortal(
         <div
           ref={menuRef}
-          className="fixed z-[9999] w-40 rounded-md border bg-popover p-1 shadow-md animate-in fade-in-0 zoom-in-95"
+          className={`${MENU_PANEL} w-44`}
           style={{
-            top: menu.anchorRect.bottom + 4,
-            left: Math.max(8, menu.anchorRect.right - 160),
+            top: menu.anchorRect.bottom + 6,
+            left: Math.max(8, menu.anchorRect.right - 176),
           }}
         >
           <button
-            className="flex w-full items-center gap-2 rounded-sm px-2 py-2 text-sm hover:bg-accent/60 transition-colors"
+            className={MENU_ITEM}
             onClick={() => {
               const ws = workspaces.find((w) => w.id === menu.wsId)
               if (ws) startWsRename(ws)
             }}
           >
-            <Pencil className="h-3.5 w-3.5" />
+            <Pencil className="h-3.5 w-3.5 text-muted-foreground" />
             {t('sidebar.renameWorkspace')}
           </button>
+          <div className="mx-1 my-1 h-px bg-border/60" />
           <button
-            className="flex w-full items-center gap-2 rounded-sm px-2 py-2 text-sm text-destructive hover:bg-destructive/10 transition-colors"
+            className={MENU_ITEM_DANGER}
             onClick={() => { onDeleteWorkspace(menu.wsId); closeMenu() }}
           >
             <Trash2 className="h-3.5 w-3.5" />
@@ -525,11 +556,11 @@ export const Sidebar = React.memo(function Sidebar({ conversations, workspaces, 
       )}
 
       {/* Bottom bar — user info + settings */}
-      <div className="border-t flex items-center justify-between px-3" style={{ height: '60px' }}>
+      <div className="flex h-[60px] flex-shrink-0 items-center gap-2 border-t border-border/50 px-3">
         {/* Left: user button with popover */}
         <button
           ref={userBtnRef}
-          className="flex items-center gap-2 min-w-0 hover:bg-accent/50 rounded-md px-2 py-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="flex min-w-0 items-center gap-2 rounded-full py-1 pl-1 pr-2.5 transition-colors hover:bg-foreground/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/45"
           onClick={() => { setSettingsPopoverOpen(false); if (userMenuHasItems) setUserPopoverOpen(!userPopoverOpen) }}
         >
           <span
@@ -539,29 +570,29 @@ export const Sidebar = React.memo(function Sidebar({ conversations, workspaces, 
           >
             {nameInitial(currentUser)}
           </span>
-          <span className="text-sm truncate">{currentUser}</span>
+          <span className="truncate text-[13px] font-medium">{currentUser}</span>
         </button>
 
-        {/* Right: GitHub + settings button with popover（GitHub 从顶栏下移至此，
-            置于设置左侧；样式沿用顶栏那枚，与设置按钮同尺寸同色） */}
-        <span className="flex items-center gap-1">
+        {/* Right: 关于 + 设置（同尺寸同色，紧贴右缘） */}
+        <span className="ml-auto flex items-center gap-1">
           {onAbout && (
             <button
               type="button"
               onClick={() => { closeAllPopovers(); onAbout() }}
               title={t('about.title')}
               aria-label={t('about.title')}
-              className="h-8 w-8 inline-flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-accent/50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-border/60 bg-foreground/[0.04] text-muted-foreground transition-colors hover:bg-foreground/[0.08] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/45"
             >
               <Info className="h-4 w-4" />
             </button>
           )}
           <button
             ref={settingsBtnRef}
-            className="h-8 w-8 inline-flex items-center justify-center rounded-md hover:bg-accent/50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            aria-label={t('settings.title')}
+            className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-border/60 bg-foreground/[0.04] text-muted-foreground transition-colors hover:bg-foreground/[0.08] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/45"
             onClick={() => { setUserPopoverOpen(false); setSettingsPopoverOpen(!settingsPopoverOpen) }}
           >
-            <Settings className="h-4 w-4 text-muted-foreground" />
+            <Settings className="h-4 w-4" />
           </button>
         </span>
       </div>
@@ -570,29 +601,29 @@ export const Sidebar = React.memo(function Sidebar({ conversations, workspaces, 
       {userPopoverOpen && createPortal(
         <div
           ref={userPopoverRef}
-          className="fixed z-[9999] w-40 rounded-md border bg-popover p-1 shadow-md animate-in fade-in-0 zoom-in-95"
+          className={`${MENU_PANEL} w-44`}
           style={{
-            bottom: '68px',
-            left: '12px',
+            bottom: '72px',
+            left: '14px',
           }}
         >
           {/* 积分余额：菜单首项，比其余条目更大更醒目（只读展示，不可点击） */}
           {!standAlone && (quota || quotaFailed) && (
-            <div className="mb-1 rounded-sm bg-accent/40 px-3 py-2">
-              <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <div className="inset-surface mb-1 rounded-2xl px-3 py-2">
+              <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
                 <Coins className="h-3.5 w-3.5" />
                 {t('menu.creditBalance')}
               </div>
               <div className="mt-1 flex items-baseline gap-1">
                 {quotaFailed ? (
-                  <span className="text-sm text-muted-foreground">{t('common.notAvailable')}</span>
+                  <span className="text-[13px] text-muted-foreground">{t('common.notAvailable')}</span>
                 ) : (
                   <>
                     <span className="text-lg font-semibold leading-none tabular-nums">
                       {quota!.remaining_credits === null ? '∞' : quota!.remaining_credits.toFixed(2)}
                     </span>
                     {quota!.limit_credits !== null && (
-                      <span className="text-xs text-muted-foreground tabular-nums">/ {quota!.limit_credits.toFixed(2)}</span>
+                      <span className="text-[11px] tabular-nums text-muted-foreground">/ {quota!.limit_credits.toFixed(2)}</span>
                     )}
                   </>
                 )}
@@ -601,48 +632,51 @@ export const Sidebar = React.memo(function Sidebar({ conversations, workspaces, 
           )}
           {onChangeUsername && (
             <button
-              className="flex w-full items-center gap-2 rounded-sm px-2 py-2 text-sm hover:bg-accent/60 transition-colors"
+              className={MENU_ITEM}
               onClick={() => { closeAllPopovers(); onChangeUsername() }}
             >
-              <PencilLine className="h-3.5 w-3.5" />
+              <PencilLine className="h-3.5 w-3.5 text-muted-foreground" />
               {t('menu.changeUsername')}
             </button>
           )}
           {onChangePassword && (
             <button
-              className="flex w-full items-center gap-2 rounded-sm px-2 py-2 text-sm hover:bg-accent/60 transition-colors"
+              className={MENU_ITEM}
               onClick={() => { closeAllPopovers(); onChangePassword() }}
             >
-              <Key className="h-3.5 w-3.5" />
+              <Key className="h-3.5 w-3.5 text-muted-foreground" />
               {t('menu.changePassword')}
             </button>
           )}
           {onManageSecurityKeys && (
             <button
-              className="flex w-full items-center gap-2 rounded-sm px-2 py-2 text-sm hover:bg-accent/60 transition-colors"
+              className={MENU_ITEM}
               onClick={() => { closeAllPopovers(); onManageSecurityKeys() }}
             >
-              <KeyRound className="h-3.5 w-3.5" />
+              <KeyRound className="h-3.5 w-3.5 text-muted-foreground" />
               {t('menu.securityKeys')}
             </button>
           )}
           {onLinkAccount && (
             <button
-              className="flex w-full items-center gap-2 rounded-sm px-2 py-2 text-sm hover:bg-accent/60 transition-colors"
+              className={MENU_ITEM}
               onClick={() => { closeAllPopovers(); onLinkAccount() }}
             >
-              <Link className="h-3.5 w-3.5" />
+              <Link className="h-3.5 w-3.5 text-muted-foreground" />
               {t('menu.linkAccount')}
             </button>
           )}
           {onLogout && (
-            <button
-              className="flex w-full items-center gap-2 rounded-sm px-2 py-2 text-sm text-destructive hover:bg-destructive/10 transition-colors"
-              onClick={() => { closeAllPopovers(); onLogout() }}
-            >
-              <LogOut className="h-3.5 w-3.5" />
-              {t('menu.logout')}
-            </button>
+            <>
+              <div className="mx-1 my-1 h-px bg-border/60" />
+              <button
+                className={MENU_ITEM_DANGER}
+                onClick={() => { closeAllPopovers(); onLogout() }}
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                {t('menu.logout')}
+              </button>
+            </>
           )}
         </div>,
         document.body,
@@ -652,66 +686,69 @@ export const Sidebar = React.memo(function Sidebar({ conversations, workspaces, 
       {settingsPopoverOpen && createPortal(
         <div
           ref={settingsPopoverRef}
-          className="fixed z-[9999] w-44 rounded-md border bg-popover p-1 shadow-md animate-in fade-in-0 zoom-in-95"
+          className={`${MENU_PANEL} w-48`}
           style={{
-            bottom: '68px',
-            left: '100px',
+            bottom: '72px',
+            left: '104px',
           }}
         >
           {/* Language — cycle through options */}
           <button
-            className="flex w-full items-center gap-2 rounded-sm px-2 py-2 text-sm hover:bg-accent/60 transition-colors"
+            className={MENU_ITEM}
             onClick={() => {
               const idx = (LANGUAGE_OPTIONS as readonly string[]).indexOf(language ?? 'zh-CN')
               onLanguageChange?.((LANGUAGE_OPTIONS as readonly string[])[(idx + 1) % LANGUAGE_OPTIONS.length])
             }}
           >
-            <Languages className="h-3.5 w-3.5" />
+            <Languages className="h-3.5 w-3.5 text-muted-foreground" />
             <span className="flex-1 text-left">{t('menu.language')}</span>
-            <span className="text-xs text-muted-foreground">
+            <span className="text-[11px] text-muted-foreground">
               {{ 'zh-CN': t('menu.languageZhCN'), en: t('menu.languageEn'), ja: t('menu.languageJa') }[(language as string) ?? 'zh-CN']}
             </span>
           </button>
 
           {/* Theme — cycle light/dark */}
           <button
-            className="flex w-full items-center gap-2 rounded-sm px-2 py-2 text-sm hover:bg-accent/60 transition-colors"
+            className={MENU_ITEM}
             onClick={() => onThemeChange?.(theme === 'dark' ? 'light' : 'dark')}
           >
-            <SunMoon className="h-3.5 w-3.5" />
+            <SunMoon className="h-3.5 w-3.5 text-muted-foreground" />
             <span className="flex-1 text-left">{t('menu.theme')}</span>
-            <span className="text-xs text-muted-foreground">
+            <span className="text-[11px] text-muted-foreground">
               {theme === 'dark' ? t('menu.themeDark') : t('menu.themeLight')}
             </span>
           </button>
 
           {/* Docs */}
           {onDocs && (
-            <button
-              className="flex w-full items-center gap-2 rounded-sm px-2 py-2 text-sm hover:bg-accent/60 transition-colors"
-              onClick={() => { closeAllPopovers(); onDocs() }}
-            >
-              <BookOpen className="h-3.5 w-3.5" />
-              <span className="flex-1 text-left">{t('menu.docs')}</span>
-            </button>
+            <>
+              <div className="mx-1 my-1 h-px bg-border/60" />
+              <button
+                className={MENU_ITEM}
+                onClick={() => { closeAllPopovers(); onDocs() }}
+              >
+                <BookOpen className="h-3.5 w-3.5 text-muted-foreground" />
+                <span className="flex-1 text-left">{t('menu.docs')}</span>
+              </button>
+            </>
           )}
           {/* Memory management */}
           {onMemory && (
             <button
-              className="flex w-full items-center gap-2 rounded-sm px-2 py-2 text-sm hover:bg-accent/60 transition-colors"
+              className={MENU_ITEM}
               onClick={() => { closeAllPopovers(); onMemory() }}
             >
-              <Brain className="h-3.5 w-3.5" />
+              <Brain className="h-3.5 w-3.5 text-muted-foreground" />
               <span className="flex-1 text-left">{t('menu.memory')}</span>
             </button>
           )}
           {/* Admin settings */}
           {onAdminSettings && (
             <button
-              className="flex w-full items-center gap-2 rounded-sm px-2 py-2 text-sm hover:bg-accent/60 transition-colors"
+              className={MENU_ITEM}
               onClick={() => { closeAllPopovers(); onAdminSettings() }}
             >
-              <Wrench className="h-3.5 w-3.5" />
+              <Wrench className="h-3.5 w-3.5 text-muted-foreground" />
               <span className="flex-1 text-left">{t('menu.adminSettings')}</span>
             </button>
           )}

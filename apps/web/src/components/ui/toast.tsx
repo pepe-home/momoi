@@ -44,8 +44,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   return (
     <ToastContext.Provider value={value}>
       {children}
-      {/* Toast container */}
-      <div className="fixed bottom-4 right-4 z-[9999] flex flex-col gap-2 pointer-events-none">
+      <div className="pointer-events-none fixed bottom-4 right-4 z-[9999] flex flex-col items-end gap-2">
         {toasts.map((t) => (
           <ToastItem key={t.id} toast={t} onDismiss={() => removeToast(t.id)} />
         ))}
@@ -55,28 +54,32 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
 }
 
 function ToastItem({ toast, onDismiss }: { toast: Toast; onDismiss: () => void }) {
-  const icons = {
-    success: <CheckCircle className="h-4 w-4 text-green-500" />,
-    error: <AlertCircle className="h-4 w-4 text-destructive" />,
-    info: <Info className="h-4 w-4 text-blue-500" />,
-  }
+  const meta = {
+    success: { icon: CheckCircle, tone: 'text-emerald-600 dark:text-emerald-400' },
+    error: { icon: AlertCircle, tone: 'text-destructive' },
+    info: { icon: Info, tone: 'text-primary' },
+  }[toast.variant || 'info']
+  const Icon = meta.icon
 
   return (
     <div
+      role="status"
       className={cn(
-        'pointer-events-auto flex items-start gap-3 rounded-lg border bg-background p-3 shadow-lg animate-in slide-in-from-right-full fade-in min-w-[280px] max-w-[380px]',
+        'panel pointer-events-auto flex w-[min(360px,calc(100vw-2rem))] items-start gap-3 rounded-[20px] p-3.5 animate-[toast-in_260ms_cubic-bezier(.2,.8,.2,1)]',
       )}
     >
-      <div className="flex-shrink-0 mt-0.5">
-        {icons[toast.variant || 'info']}
-      </div>
-      <div className="flex-1 min-w-0">
-        <p className="text-sm font-medium">{toast.title}</p>
+      <Icon className={cn('mt-0.5 h-4 w-4 shrink-0', meta.tone)} />
+      <div className="min-w-0 flex-1">
+        <p className="text-[13px] font-medium leading-snug">{toast.title}</p>
         {toast.description && (
-          <p className="text-xs text-muted-foreground mt-0.5">{toast.description}</p>
+          <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">{toast.description}</p>
         )}
       </div>
-      <button onClick={onDismiss} className="flex-shrink-0 text-muted-foreground hover:text-foreground">
+      <button
+        onClick={onDismiss}
+        aria-label="Close"
+        className="-mr-1 -mt-1 shrink-0 rounded-full p-1 text-muted-foreground transition-colors hover:bg-(--inset-hover) hover:text-foreground"
+      >
         <X className="h-3.5 w-3.5" />
       </button>
     </div>

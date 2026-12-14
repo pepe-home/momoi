@@ -174,7 +174,7 @@ export function ConfigTransfer() {
       <section className="space-y-3">
         <h3 className="text-sm font-semibold">{t('settings.configExportTitle')}</h3>
         <p className="text-xs text-muted-foreground">{t('settings.configExportDesc')}</p>
-        <div className="flex items-start gap-2 rounded-md border border-amber-300/60 bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-400">
+        <div className="flex items-start gap-2 rounded-2xl inset-surface border-amber-300/60 bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-400">
           <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
           {t('settings.configExportSecretWarn')}
         </div>
@@ -295,7 +295,7 @@ export function ConfigTransfer() {
                 </div>
               )}
               {dialog && dialog.warnings.length > 0 && (
-                <div className="rounded-md border border-amber-300/60 bg-amber-500/10 p-3">
+                <div className="rounded-2xl inset-surface border-amber-300/60 bg-amber-500/10 p-3">
                   <p className="text-xs font-medium text-amber-700 dark:text-amber-400 mb-1.5">{t('settings.configWarnings')}</p>
                   <IssueList issues={dialog.warnings} />
                 </div>

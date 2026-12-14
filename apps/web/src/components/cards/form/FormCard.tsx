@@ -289,7 +289,7 @@ export function FormCard({ props, cardId, cardTitle, ownerAgentName }: CardCompo
                     'rounded-full border px-3 py-1 text-xs transition-colors disabled:opacity-60',
                     active
                       ? 'border-primary bg-primary text-primary-foreground'
-                      : 'border-border bg-muted/40 hover:bg-muted',
+                      : 'border-border bg-foreground/[0.06] hover:bg-foreground/[0.06]',
                   )}
                 >
                   {op.label}
@@ -351,7 +351,7 @@ export function FormCard({ props, cardId, cardTitle, ownerAgentName }: CardCompo
       {anyMissing && <div className="text-xs text-destructive">{t('chat.cardFormRequired')}</div>}
 
       {data.compute && (
-        <div className="flex items-center justify-between rounded-md border border-border/60 bg-muted/30 px-3 py-2">
+        <div className="flex items-center justify-between rounded-2xl inset-surface border-border/60 bg-foreground/[0.04] px-3 py-2">
           <span className="text-xs text-muted-foreground">
             {data.compute.resultLabel ?? t('chat.cardComputeResult')}
           </span>
