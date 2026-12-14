@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { startAuthentication } from '@simplewebauthn/browser'
-import { Fingerprint, ShieldCheck } from 'lucide-react'
+import { Fingerprint } from 'lucide-react'
 import { Button } from '../ui/button'
 import { GlassActionButton } from '../liquid-glass'
 import { GlassInput } from '../liquid-glass/glass-input'
@@ -11,13 +11,11 @@ import { errT } from '../../i18n'
 
 interface LoginScreenProps {
   onLogin: (username: string) => void
-  /** 应用名：登录页顶部品牌位（服务端配置的 app_name） */
-  appName?: string
 }
 
 const MIN_PASSWORD = 8
 
-export function LoginScreen({ onLogin, appName }: LoginScreenProps) {
+export function LoginScreen({ onLogin }: LoginScreenProps) {
   const { t } = useTranslation()
   const [step, setStep] = useState<'username' | 'password' | 'register' | 'closed'>('username')
   const [username, setUsername] = useState('')
@@ -165,14 +163,8 @@ export function LoginScreen({ onLogin, appName }: LoginScreenProps) {
       <div className="app-aurora" aria-hidden="true" />
 
       <div className="relative z-10 w-full max-w-[400px] py-8">
-        {/* 品牌位：首次进入看到的唯一标识 */}
-        <div className="mb-6 flex flex-col items-center gap-2.5 text-center">
-          <span
-            aria-hidden="true"
-            className="flex h-12 w-12 items-center justify-center rounded-[16px] bg-gradient-to-br from-[#7c8cff] to-[#0a84ff] text-lg font-semibold text-white shadow-[0_18px_36px_-16px_rgba(10,132,255,0.9)]"
-          >
-            {(appName || 'M').charAt(0).toUpperCase()}
-          </span>
+        {/* 标题位：首次进入直接给出「这是什么」 */}
+        <div className="mb-6 flex flex-col items-center gap-2 text-center">
           <h1 className="text-[22px] font-semibold leading-tight tracking-[-0.02em]">{title}</h1>
           <p className="max-w-[320px] text-[13px] leading-relaxed text-muted-foreground">{subtitle}</p>
         </div>
@@ -297,12 +289,6 @@ export function LoginScreen({ onLogin, appName }: LoginScreenProps) {
             </Button>
           )}
         </div>
-
-        {/* 安全说明：一条就够，说明登录凭据由本机服务器校验 */}
-        <p className="mt-4 flex items-center justify-center gap-1.5 text-[11px] text-muted-foreground/80">
-          <ShieldCheck className="h-3.5 w-3.5" />
-          {appName || 'Momoi'}
-        </p>
       </div>
     </div>
   )

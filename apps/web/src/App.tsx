@@ -23,7 +23,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { ConversationSearchDialog } from './components/sidebar/ConversationSearchDialog'
 import { PanelLeft, PanelRight, PanelRightClose, Check, Eye, EyeOff } from 'lucide-react'
 import { WorkspacePanel } from './components/shell/WorkspacePanel'
-import { GlassButton, GlassButtonGroup, GlassButtonGroupItem } from './components/liquid-glass'
+import { GlassButton } from './components/liquid-glass'
 import { AboutDialog } from './components/shell/AboutDialog'
 import { api, getUser, clearSession } from './lib/api'
 import { ensureLocale, errT } from './i18n'
@@ -637,15 +637,15 @@ export function App() {
   // the LoginScreen never appears.
   if (!currentUser) {
     if (standAlone === null || standAlone) return null
-    return <LoginScreen onLogin={handleLogin} appName={appName} />
+    return <LoginScreen onLogin={handleLogin} />
   }
 
   // 合并群聊：源会话是否为 QQ 群聊（用于过滤候选列表）
   const mergeSourceIsQq = (chat.conversations.find((c: any) => c.id === mergeSourceId) as any)?.qq_bound === 1
 
-  // 顶栏标题：当前会话名；草稿态回落到应用名（此时画面本身就是「新会话」）
+  // 顶栏标题：只放当前会话名。草稿态 / 空态不重复应用名（它已经在侧栏顶部）
   const activeConversation = chat.conversations.find((c) => c.id === chat.activeId)
-  const headerTitle = activeConversation?.title || appName
+  const headerTitle = activeConversation?.title || ''
 
   return (
     <div className="relative h-full overflow-hidden bg-background">
@@ -701,7 +701,6 @@ export function App() {
               theme={theme}
               onThemeChange={setTheme}
               onAdminSettings={isAdminUser ? admin.open : undefined}
-              onDocs={docs.open}
               onMemory={memory.open}
               standAlone={standAlone === true}
               unreadCounts={chat.unreadCounts}
@@ -735,13 +734,19 @@ export function App() {
                   }}
                 />
               )}
-              <h1 className="min-w-0 flex-1 truncate text-sm font-semibold tracking-[-0.01em]">
-                {headerTitle}
-              </h1>
-              <GlassButtonGroup aria-label={appName} className="bg-white/75 dark:bg-white/10">
+              {headerTitle && (
+                <h1 className="min-w-0 flex-1 truncate text-sm font-semibold tracking-[-0.01em]">
+                  {headerTitle}
+                </h1>
+              )}
+              {/* 与左端同一形状：独立玻璃圆钮。单个动作塞进按钮组会让组体比钮更宽 */}
+              <div className="ml-auto flex shrink-0 items-center gap-2">
                 {(chat.messages.length > 0 || chat.viewLoading) && (
-                  <GlassButtonGroupItem
+                  <GlassButton
+                    size="md"
+                    className="w-10 !px-0"
                     aria-label={verbose ? t('chat.hideThinking') : t('chat.showThinking')}
+                    icon={verbose ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
                     onClick={() => {
                       const newVerbose = !verbose
                       setVerbose(newVerbose)
@@ -749,21 +754,20 @@ export function App() {
                         localStorage.setItem('momoi_verbose', String(newVerbose))
                       }
                     }}
-                  >
-                    {verbose ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
-                  </GlassButtonGroupItem>
+                  />
                 )}
-                <GlassButtonGroupItem
+                <GlassButton
+                  size="md"
+                  className="w-10 !px-0"
                   aria-label={artifactsOpen ? t('artifacts.hide') : t('artifacts.show')}
+                  icon={artifactsOpen ? <PanelRightClose className="h-4 w-4" /> : <PanelRight className="h-4 w-4" />}
                   onClick={() => {
                     const next = !artifactsOpen
                     setArtifactsOpen(next)
                     if (next && isMobile) setSidebarOpen(false)
                   }}
-                >
-                  {artifactsOpen ? <PanelRightClose className="h-4 w-4" /> : <PanelRight className="h-4 w-4" />}
-                </GlassButtonGroupItem>
-              </GlassButtonGroup>
+                />
+              </div>
             </header>
 
             <ChatPanel

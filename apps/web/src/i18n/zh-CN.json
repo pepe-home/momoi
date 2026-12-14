@@ -327,7 +327,8 @@
     "memory": "记忆",
     "on": "开",
     "off": "关",
-    "adminSettings": "后台管理",
+    "settings": "设置",
+    "adminSettings": "配置",
     "creditBalance": "周积分余额",
     "creditHint": "本周剩余，下周一零点重置"
   },
@@ -385,7 +386,7 @@
     "sectionFeaturesHint": "这些开关对全部用户生效，改动立即保存。",
     "sectionLimits": "限流与额度",
     "loadFailed": "设置加载失败",
-    "title": "后台管理",
+    "title": "配置",
     "tabExperience": "体验",
     "appName": "产品名称",
     "appNamePlaceholder": "Momoi",

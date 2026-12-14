@@ -33,7 +33,7 @@ export function MemorySidebar({ agents, memories, activeAgentId, onSelect }: Mem
     return (
       <button
         key={id}
-        className={`flex h-9 w-full min-w-0 items-center gap-2.5 overflow-hidden rounded-xl px-2.5 text-left text-[13px] transition-colors ${
+        className={`flex h-9 w-full min-w-0 items-center gap-2 overflow-hidden rounded-xl px-2.5 text-left text-[13px] transition-colors ${
           activeAgentId === id
             ? 'bg-(--inset-hover) font-medium text-foreground'
             : 'text-muted-foreground hover:text-foreground hover:bg-(--inset-hover)'
@@ -58,17 +58,17 @@ export function MemorySidebar({ agents, memories, activeAgentId, onSelect }: Mem
   }
 
   return (
-    <div className="flex h-full w-64 flex-col border-r border-border/50 bg-transparent xl:w-72">
+    <div className="flex h-full w-[188px] shrink-0 flex-col border-r border-border/50 bg-transparent">
       {/* Agent list */}
       <ScrollArea className="flex-1 sidebar-scroll-area">
-        <div className="p-2 space-y-3 w-full">
+        <div className="w-full space-y-2 p-3">
           <div className="space-y-0.5">
             {agents.map((a) => renderRow(a.id, a.name, a.avatar))}
           </div>
 
           {orphanIds.length > 0 && (
             <div>
-              <h3 className="px-3 text-xs font-medium text-muted-foreground uppercase tracking-wider mb-1">
+              <h3 className="mb-1 px-2.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground/75">
                 {t('memory.unknownAgent')}
               </h3>
               <div className="space-y-0.5">

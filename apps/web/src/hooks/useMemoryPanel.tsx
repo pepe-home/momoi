@@ -89,7 +89,7 @@ export function useMemoryPanel({ agents }: UseMemoryPanelOptions) {
             onSelect={handleSelectAgent}
           />
           <div className="flex-1 overflow-y-auto min-h-0">
-            <div className="max-w-3xl mx-auto px-6 py-6">
+            <div className="mx-auto max-w-3xl px-6 pb-6 pt-6">
               <MemoryManager
                 agentId={activeMemoryAgent}
                 agent={activeMemoryAgent ? agents.find((a) => a.id === activeMemoryAgent) ?? null : null}

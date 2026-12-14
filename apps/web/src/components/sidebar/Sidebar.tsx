@@ -4,7 +4,7 @@ import { ScrollArea } from '../ui/scroll-area'
 import { Button } from '../ui/button'
 import { MarqueeText } from '../ui/MarqueeText'
 import { GlassButtonGroup, GlassButtonGroupItem } from '../liquid-glass'
-import { Plus, MessageSquare, MessagesSquare, MoreVertical, Download, Trash2, Pencil, Settings, Users, LogOut, Key, KeyRound, Link, PencilLine, Languages, SunMoon, Wrench, Smartphone, GitMerge, BookOpen, Brain, Map, Scale, FolderPlus, ChevronDown, ChevronRight, Archive, Search, PanelLeftClose } from 'lucide-react'
+import { Plus, MessageSquare, MessagesSquare, MoreVertical, Download, Trash2, Pencil, Settings, Users, LogOut, Key, KeyRound, Link, PencilLine, Languages, SunMoon, Wrench, Smartphone, GitMerge, Brain, Map, Scale, FolderPlus, ChevronDown, ChevronRight, Archive, Search, PanelLeftClose } from 'lucide-react'
 import { Coins, Info } from 'lucide-react'
 import { avatarColor, nameInitial } from '../../lib/avatar'
 import { useTranslation } from 'react-i18next'
@@ -54,7 +54,6 @@ interface SidebarProps {
   theme?: Theme
   onThemeChange?: (theme: Theme) => void
   onAdminSettings?: () => void
-  onDocs?: () => void
   onMemory?: () => void
 
   /** Stand-alone mode: show a badge next to the app name. */
@@ -74,7 +73,7 @@ const MENU_ITEM_DANGER = 'flex w-full items-center gap-2.5 rounded-xl px-2.5 py-
 const ROW_ACTIVE = 'bg-(--inset-hover) text-foreground shadow-[0_1px_2px_rgba(20,34,64,0.06)] ring-1 ring-black/[0.04] dark:ring-white/10'
 const ROW_IDLE = 'text-foreground/85 hover:bg-foreground/[0.05]'
 
-export const Sidebar = React.memo(function Sidebar({ conversations, workspaces, activeId, onSelect, onNew, onRename, onArchive, onExport, onNewWorkspace, onRenameWorkspace, onDeleteWorkspace, onMerge, onManageGroupAgents, onManageWorldMembers, onEditWorldLaws, onContinueOnIm, currentUser, appName, onToggleSidebar, onOpenSearch, onAbout, onChangePassword, onChangeUsername, onManageSecurityKeys, onLinkAccount, onLogout, language, onLanguageChange, theme, onThemeChange, onAdminSettings, onDocs, onMemory, standAlone, unreadCounts }: SidebarProps) {
+export const Sidebar = React.memo(function Sidebar({ conversations, workspaces, activeId, onSelect, onNew, onRename, onArchive, onExport, onNewWorkspace, onRenameWorkspace, onDeleteWorkspace, onMerge, onManageGroupAgents, onManageWorldMembers, onEditWorldLaws, onContinueOnIm, currentUser, appName, onToggleSidebar, onOpenSearch, onAbout, onChangePassword, onChangeUsername, onManageSecurityKeys, onLinkAccount, onLogout, language, onLanguageChange, theme, onThemeChange, onAdminSettings, onMemory, standAlone, unreadCounts }: SidebarProps) {
   const LANGUAGE_OPTIONS = ['zh-CN', 'en', 'ja'] as const
   const { t, i18n } = useTranslation()
   const [menu, setMenu] = useState<MenuState | null>(null)
@@ -332,14 +331,8 @@ export const Sidebar = React.memo(function Sidebar({ conversations, workspaces, 
     <div className="flex h-full w-full flex-col">
       {/* 顶栏：品牌居左，本栏的两个动作（搜索 / 收起）居右——它们控制的就是这一栏 */}
       <div className="flex h-[60px] shrink-0 items-center gap-2 px-3">
-        <div className="flex min-w-0 flex-1 items-center gap-2.5">
-          <span
-            aria-hidden="true"
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[10px] bg-gradient-to-br from-[#7c8cff] to-[#0a84ff] text-[13px] font-semibold text-white shadow-[0_8px_18px_-8px_rgba(10,132,255,0.9)]"
-          >
-            {nameInitial(appName || 'M')}
-          </span>
-          <span className="min-w-0 truncate text-[13px] font-semibold tracking-[-0.01em]">
+        <div className="flex min-w-0 flex-1 items-center">
+          <span className="min-w-0 truncate pl-1.5 text-sm font-semibold tracking-[-0.01em]">
             {appName}
           </span>
         </div>
@@ -358,7 +351,7 @@ export const Sidebar = React.memo(function Sidebar({ conversations, workspaces, 
       </div>
 
       {/* 列表标题：本节内的「新建」动作统一放在列表首项，标题行不再放按钮 */}
-      {sectionLabel(t('sidebar.workspace'))}
+      <div className="px-2">{sectionLabel(t('sidebar.workspace'))}</div>
 
       {/* Workspace folders + ungrouped flat list */}
       <ScrollArea className="sidebar-scroll-area flex-1">
@@ -588,7 +581,7 @@ export const Sidebar = React.memo(function Sidebar({ conversations, workspaces, 
           )}
           <button
             ref={settingsBtnRef}
-            aria-label={t('settings.title')}
+            aria-label={t('menu.settings')}
             className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-border/60 bg-foreground/[0.04] text-muted-foreground transition-colors hover:bg-foreground/[0.08] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/45"
             onClick={() => { setUserPopoverOpen(false); setSettingsPopoverOpen(!settingsPopoverOpen) }}
           >
@@ -720,20 +713,10 @@ export const Sidebar = React.memo(function Sidebar({ conversations, workspaces, 
           </button>
 
           {/* Docs */}
-          {onDocs && (
-            <>
-              <div className="mx-1 my-1 h-px bg-border/60" />
-              <button
-                className={MENU_ITEM}
-                onClick={() => { closeAllPopovers(); onDocs() }}
-              >
-                <BookOpen className="h-3.5 w-3.5 text-muted-foreground" />
-                <span className="flex-1 text-left">{t('menu.docs')}</span>
-              </button>
-            </>
-          )}
           {/* Memory management */}
           {onMemory && (
+            <>
+              <div className="mx-1 my-1 h-px bg-border/60" />
             <button
               className={MENU_ITEM}
               onClick={() => { closeAllPopovers(); onMemory() }}
@@ -741,6 +724,7 @@ export const Sidebar = React.memo(function Sidebar({ conversations, workspaces, 
               <Brain className="h-3.5 w-3.5 text-muted-foreground" />
               <span className="flex-1 text-left">{t('menu.memory')}</span>
             </button>
+            </>
           )}
           {/* Admin settings */}
           {onAdminSettings && (

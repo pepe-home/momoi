@@ -327,6 +327,7 @@
     "memory": "Memories",
     "on": "On",
     "off": "Off",
+    "settings": "Settings",
     "adminSettings": "Admin",
     "creditBalance": "Credit Balance",
     "creditHint": "Remaining this week, resets Mon 00:00"
